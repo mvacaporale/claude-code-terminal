@@ -1,0 +1,61 @@
+# On main: builds the plugin and publishes a GitHub release named after
+# manifest.json's version, if that release doesn't exist yet. Bump "version" in
+# manifest.json, package.json and versions.json in any PR that should ship.
+#
+# The release carries claude-code-terminal.zip: the plugin folder ready to unzip
+# into <vault>/.obsidian/plugins/, with node-pty's prebuilt N-API binaries for
+# macOS and Windows (node-pty >= 1.1 ships them), so nobody has to compile.
+# Linux has no prebuild and needs the from-source install.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: v
+        run: |
+          v=$(jq -r .version manifest.json)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "$v" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/setup-node@v4
+        if: steps.v.outputs.exists != 'true'
+        with:
+          node-version: 20
+      - name: Build
+        if: steps.v.outputs.exists != 'true'
+        run: |
+          npm install --legacy-peer-deps --ignore-scripts
+          npm test
+          npm run build
+      - name: Package
+        if: steps.v.outputs.exists != 'true'
+        run: |
+          d=dist/claude-code-terminal
+          mkdir -p "$d/node_modules/node-pty"
+          cp main.js manifest.json styles.css "$d/"
+          cp -r node_modules/node-pty/package.json node_modules/node-pty/LICENSE \
+                node_modules/node-pty/lib node_modules/node-pty/prebuilds "$d/node_modules/node-pty/"
+          test -f "$d/node_modules/node-pty/prebuilds/darwin-arm64/pty.node"
+          find "$d" -name "*.pdb" -delete
+          chmod +x "$d"/node_modules/node-pty/prebuilds/darwin-*/spawn-helper
+          (cd dist && zip -qr claude-code-terminal.zip claude-code-terminal)
+      - name: Release
+        if: steps.v.outputs.exists != 'true'
+        run: |
+          gh release create "${{ steps.v.outputs.version }}" dist/claude-code-terminal.zip \
+            main.js manifest.json styles.css \
+            --title "${{ steps.v.outputs.version }}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

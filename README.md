@@ -39,38 +39,58 @@ An embedded terminal plugin for Obsidian that integrates with [Claude Code](http
 
 ## Installation
 
-### From Community Plugins
+This fork isn't in Obsidian's Community plugins list (searching there finds the original upstream plugin, without the features below).
 
-1. Open Obsidian Settings > Community plugins
-2. Search for **"Claude Code Terminal"**
-3. Install and enable
+### From a release (macOS and Windows, no build tools needed)
 
-### From Source
+1. Install [Claude Code](https://docs.anthropic.com/en/docs/claude-code) and run `claude` once in a normal terminal to sign in.
+2. Download `claude-code-terminal.zip` from the [latest release](https://github.com/mvacaporale/claude-code-terminal/releases/latest).
+3. Unzip it into your vault's plugin folder, so you end up with `<vault>/.obsidian/plugins/claude-code-terminal/main.js`:
+   ```bash
+   cd /path/to/your/vault/.obsidian/plugins
+   unzip ~/Downloads/claude-code-terminal.zip
+   xattr -dr com.apple.quarantine claude-code-terminal   # macOS only: lets the downloaded terminal binary run
+   ```
+4. In Obsidian, open *Settings > Community plugins*, turn off Restricted mode if it's on, and enable **Claude Obsidian Plugin**.
+5. Press <kbd>Cmd+Shift+`</kbd> (<kbd>Ctrl+Shift+`</kbd>) to open the terminal. Claude starts in your vault folder.
 
-This plugin uses native modules that need to be compiled for your system.
+To update, download the new release and unzip it over the old folder (your settings live in `data.json`, which the zip doesn't touch), then reload Obsidian.
+
+BRAT can't install this plugin: it only fetches `main.js`, `manifest.json` and `styles.css`, and the terminal also needs the native `node-pty` module that the zip carries.
+
+### From source (Linux, or to follow `main`)
+
+Needs Node.js 18+ and a C++ toolchain (Xcode Command Line Tools, build-essential, or Visual Studio Build Tools).
 
 ```bash
 cd /path/to/your/vault/.obsidian/plugins
-git clone https://github.com/dternyak/claude-code-terminal.git
+git clone https://github.com/mvacaporale/claude-code-terminal.git
 cd claude-code-terminal
-npm install
+npm install --legacy-peer-deps
 npm run rebuild:electron
 npm run build
 ```
 
-Restart Obsidian and enable in Settings > Community plugins.
+Restart Obsidian and enable it in *Settings > Community plugins*. On macOS a from-source checkout on `main` updates itself each time Obsidian launches (see "Auto-update on the Mac"); check out a tag or another branch to stop that.
 
 ### Electron Version Note
 
-The `rebuild:electron` script is configured for Electron 37.3.1 (Obsidian 1.9.x). If you're using a different Obsidian version, you may need to adjust the Electron version in package.json:
+The `rebuild:electron` script targets Electron 37.10.2. If your Obsidian runs a different one, find it in the developer console (<kbd>Cmd+Option+I</kbd>) with `process.versions.electron` and pass it:
 
 ```bash
-# Check Obsidian's Electron version
-# In Obsidian: Open Developer Tools (Cmd+Option+I) > Console > process.versions.electron
-
-# Update rebuild command if needed
 npm run rebuild:electron -- -v YOUR_ELECTRON_VERSION
 ```
+
+## Recommended setup
+
+What works well, beyond the defaults:
+
+- **Give Claude vault instructions.** Copy `examples/CLAUDE.md` to your vault root and edit it to match how you organise notes (see "Claude Code Setup" below).
+- **Decide on permissions.** `examples/settings.local.json` allows every tool, including any shell command, with no prompts. That's convenient in a vault you back up, but pick narrower rules if you'd rather approve commands.
+- **Keep auto-launch and session restore on** (the defaults), so each tab reopens its own conversation after a restart.
+- **Highlights**: selecting text in the terminal highlights it (and copies it); the *Save terminal highlights to file* command writes them to a note under the *Highlight save path* setting.
+- **Don't restart Obsidian from inside a Claude session** (for example asking Claude in a terminal to relaunch it). Older versions then ran every tab as a sub-session that was never saved; this version strips those variables, but it's still the one thing to avoid.
+- **Feedback button**: off until you set your own private repo and token (see "Feedback"). Leave it unset if you don't need it.
 
 ## Usage
 
@@ -118,7 +138,7 @@ Open Settings > Claude Obsidian Plugin:
 | Font size | Terminal font size | 13px |
 | Remote host | SSH destination for remote sessions | Empty (disabled) |
 | Remote working directory | Directory Claude runs in on the remote | Empty |
-| Feedback repo | `owner/name` of the private repo feedback is filed into | `mvacaporale/claude-code-terminal-feedback` |
+| Feedback repo | `owner/name` of the private repo feedback is filed into | Empty (feedback off) |
 | Feedback GitHub token | Fine-grained token for that repo only | Empty (feedback off) |
 
 ## Remote Sessions
@@ -141,11 +161,11 @@ You can run Claude Code on a remote machine (e.g. an always-on server holding a 
 
 The speech-bubble button (tab bar, ribbon, or the *Send feedback* command) opens a box for a note plus up to three screenshots. Each submission becomes a GitHub issue labelled `feedback` in a **private** feedback repo you own (this plugin's repo is public, so its own issues would be public). Screenshots are committed to that repo's `feedback-screenshots` branch (created on first use). Nothing is written to the vault.
 
-Feedback is off until a token is set, so other people running this plugin can't file into your inbox. To set it up:
+Feedback is off until a repo and token are set, so other people running this plugin can't file into your inbox. To set it up:
 
 1. Create a private repo for the inbox, e.g. `you/claude-code-terminal-feedback`.
 2. Create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) with access to **only** that repo and the permissions *Issues: Read and write* and *Contents: Read and write*.
-3. In *Settings > Claude Obsidian Plugin*, set *Feedback repo* (defaults to `mvacaporale/claude-code-terminal-feedback`) and paste the token into *Feedback GitHub token*. The token is stored in the plugin's `data.json`.
+3. In *Settings > Claude Obsidian Plugin*, set *Feedback repo* to that repo and paste the token into *Feedback GitHub token*. The token is stored in the plugin's `data.json`.
 
 If a send fails (offline, bad token), the box stays open with your text so you can retry.
 

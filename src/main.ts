@@ -18,7 +18,6 @@ import { FloatingWindow } from "./floating-window";
 import { ClaudeTerminalSettingTab } from "./settings-tab";
 import { saveHighlightsToVault } from "./highlights";
 import { HighlightNoteSync } from "./highlight-note";
-import { debugLog } from "./debug";
 import { ThreadRef, resumeTarget, transcriptPath } from "./claude-threads";
 import { handleSaveThreads } from "./thread-save";
 import { archiveTranscript, rehydrateIfMissing, threadsDir } from "./thread-archive";
@@ -38,8 +37,6 @@ export default class ClaudeTerminalPlugin extends Plugin {
 
   async onload() {
     await this.loadSettings();
-    debugLog(this.getVaultPath(), "plugin loaded — debug build hl-diag-5");
-    new Notice("Claude Terminal: debug build hl-diag-5 loaded");
 
     this.registerView(VIEW_TYPE_CLAUDE_TERMINAL, (leaf) => new ClaudeTerminalView(leaf, this));
     this.registerView(VIEW_TYPE_REVIEW_CONSOLE, (leaf) => new ReviewConsoleView(leaf, this));
