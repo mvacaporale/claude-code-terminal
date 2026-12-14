@@ -165,7 +165,7 @@ export const DEFAULT_SETTINGS: ClaudeTerminalSettings = {
   persistedSessions: [],
   remoteHost: "",
   remoteVaultPath: "",
-  feedbackRepo: "mvacaporale/claude-code-terminal-feedback",
+  feedbackRepo: "",
   feedbackToken: "",
   agentToken: "",
   vaultData: {},
