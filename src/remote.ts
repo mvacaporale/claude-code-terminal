@@ -65,9 +65,9 @@ export function buildRemoteLaunchCommand(
   if (!useMosh) return `clear && ${ssh}`;
   // mosh echoes typing locally (no round trip per key) and survives sleep and
   // network changes. mosh-server execs the command without a shell, hence sh -c.
-  // Falls back to ssh when mosh isn't installed here.
+  // Falls back to ssh when mosh isn't installed here or can't connect (no mosh-server on the remote).
   const mosh = `mosh ${shellQuote(remote.host)} -- sh -c ${shellQuote(remoteCmd)}`;
-  return `clear && if command -v mosh >/dev/null 2>&1; then ${mosh}; ` +
+  return `clear && if command -v mosh >/dev/null 2>&1; then ${mosh} || { echo "mosh failed, using ssh"; ${ssh}; }; ` +
     `else echo "mosh not found, using ssh (brew install mosh)"; ${ssh}; fi`;
 }
 
