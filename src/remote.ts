@@ -19,9 +19,10 @@ export function shellQuote(s: string): string {
  * Stable tmux session name for one tab. Only [a-z0-9-]: tmux targets
  * treat '.' and ':' as pane/window separators.
  */
-export function makeTmuxName(): string {
+export function makeTmuxName(agent: "claude" | "codex" = "claude"): string {
   const rand = Math.random().toString(36).slice(2, 6);
-  return `obs-${Date.now().toString(36)}-${rand}`;
+  // Codex tabs get their own prefix so `tmux ls` (e.g. from a phone) shows which agent runs where.
+  return `${agent === "codex" ? "obs-codex" : "obs"}-${Date.now().toString(36)}-${rand}`;
 }
 
 /**
@@ -31,9 +32,15 @@ export function makeTmuxName(): string {
  * already exists; recreates with `claude --resume` after a box reboot.
  * The trailing `exec bash -l` keeps the pane alive after claude exits.
  */
-export function buildRemoteLaunchCommand(remote: RemoteInfo, claudeSessionId?: string | null): string {
+export function buildRemoteLaunchCommand(
+  remote: RemoteInfo,
+  claudeSessionId?: string | null,
+  agent: "claude" | "codex" = "claude",
+): string {
   const safeId = claudeSessionId && /^[0-9a-fA-F-]+$/.test(claudeSessionId) ? claudeSessionId : null;
-  const claudeCmd = safeId ? `claude --resume ${safeId}` : "claude";
+  // Codex: a new tmux session starts `codex`; after a reboot the session is gone and
+  // `-A` recreates it, so that case can't be told apart here. Both start fresh.
+  const claudeCmd = agent === "codex" ? "codex" : safeId ? `claude --resume ${safeId}` : "claude";
   const remoteCmd =
     `tmux new-session -A -s ${remote.tmuxName} ` +
     `-c ${shellQuote(remote.path)} ` +

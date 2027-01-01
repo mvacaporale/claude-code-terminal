@@ -157,6 +157,14 @@ You can run Claude Code on a remote machine (e.g. an always-on server holding a 
 - To actually stop one, right-click the tab and choose **Kill remote session**.
 - If the remote machine rebooted, reopening recreates the session with `claude --resume`, continuing the same conversation.
 
+## Codex tabs
+
+Right-click the **+** and choose **New local Codex session** or **New Codex session on \<host\>** to run the [Codex CLI](https://github.com/openai/codex) in a tab instead of Claude. Codex tabs carry a green **Codex** badge. They need `codex` installed and signed in where they run (`npm i -g @openai/codex`, then `codex login`).
+
+- Remote Codex tabs work like remote Claude tabs: they run in tmux on the remote (named `obs-codex-…`), survive closing the tab or the laptop, and can be attached from anywhere, e.g. a phone: `ssh <host>`, `tmux ls`, `tmux attach -t obs-codex-…`. Remote Claude tabs are `obs-…`.
+- Codex tabs are restored on reload. A local one reopens with `codex resume --last` (the newest Codex conversation in the vault folder); the plugin doesn't track Codex conversation ids.
+- Claude-only features skip Codex tabs: fork, named session history, and saving threads to a note.
+
 ## Feedback
 
 The speech-bubble button (tab bar, ribbon, or the *Send feedback* command) opens a box for a note plus up to three screenshots. Each submission becomes a GitHub issue labelled `feedback` in a **private** feedback repo you own (this plugin's repo is public, so its own issues would be public). Screenshots are committed to that repo's `feedback-screenshots` branch (created on first use). Nothing is written to the vault.

@@ -8,6 +8,7 @@ import { promises as fsp } from "fs";
 import type {
   PersistedSession,
   RemoteInfo,
+  AgentKind,
   TerminalHighlight,
   TerminalSession,
 } from "./types";
@@ -18,7 +19,7 @@ import type { ThreadRef } from "./claude-threads";
 import { debugLog } from "./debug";
 import { buildRemoteLaunchCommand, killRemoteTmuxSession, makeTmuxName, probeRemoteSessionId } from "./remote";
 import { cleanCopyText, normalizeCssColor, openExternalLink } from "./text-utils";
-import { buildLocalLaunchCommand } from "./launch-command";
+import { buildCodexLaunchCommand, buildLocalLaunchCommand } from "./launch-command";
 import { cleanPtyEnv } from "./pty-env";
 import { pastedImagePath, pickPastedImage } from "./image-paste";
 import type ClaudeTerminalPlugin from "./main";
@@ -66,8 +67,8 @@ export class TerminalSessionManager {
       onClose: (id) => this.closeSession(id),
       onRename: (id, name) => this.renameSession(id, name),
       onReorder: (fromId, toId, before) => this.reorderSession(fromId, toId, before),
-      onNewSession: (name, resume, claudeSessionId, remote) =>
-        this.createSession(name, resume, false, claudeSessionId, remote),
+      onNewSession: (name, resume, claudeSessionId, remote, agent) =>
+        this.createSession(name, resume, false, claudeSessionId, remote, undefined, false, agent),
       onForkSession: () => this.forkActiveSession(),
       onSendFeedback: () => this.plugin.openFeedbackModal(),
       onKillRemote: (id) => this.killRemoteSession(id),
@@ -120,7 +121,7 @@ export class TerminalSessionManager {
     this.createSession(`${active.name} (fork)`, true, false, active.claudeSessionId, undefined, undefined, true);
   }
 
-  createSession(name?: string, resume = false, isRestored = false, claudeSessionId?: string, remote?: RemoteInfo | boolean, initialInput?: string, fork = false) {
+  createSession(name?: string, resume = false, isRestored = false, claudeSessionId?: string, remote?: RemoteInfo | boolean, initialInput?: string, fork = false, agent: AgentKind = "claude") {
     // `remote === true` is a fresh UI request: snapshot host/path from
     // settings and mint a tmux name. A RemoteInfo object (restore/history)
     // is used as-is so the tab reattaches its original tmux session.
@@ -132,7 +133,7 @@ export class TerminalSessionManager {
         new Notice("Configure a remote host and working directory in the Claude Terminal settings first.");
         return;
       }
-      remoteInfo = { host, path: remotePath, tmuxName: makeTmuxName() };
+      remoteInfo = { host, path: remotePath, tmuxName: makeTmuxName(agent) };
     } else if (remote) {
       remoteInfo = remote;
     }
@@ -142,7 +143,7 @@ export class TerminalSessionManager {
     const userNamed = !!name;
     const sessionName = name || `Session ${this.sessions.size + 1}`;
 
-    if (userNamed) {
+    if (userNamed && agent === "claude") {
       this.plugin.addSessionToHistory(sessionName, claudeSessionId || undefined, remoteInfo || undefined);
     }
 
@@ -210,6 +211,7 @@ export class TerminalSessionManager {
       name: sessionName,
       claudeSessionId: claudeSessionId || null,
       remote: remoteInfo,
+      agent,
       terminal,
       fitAddon,
       ptyProcess: null,
@@ -519,7 +521,12 @@ export class TerminalSessionManager {
     const list: PersistedSession[] = [];
     this.sessions.forEach(s => {
       if (!s.userNamed) return;
-      list.push({ name: s.name, claudeSessionId: s.claudeSessionId || undefined, remote: s.remote || undefined });
+      list.push({
+        name: s.name,
+        claudeSessionId: s.claudeSessionId || undefined,
+        remote: s.remote || undefined,
+        agent: s.agent === "codex" ? "codex" : undefined,
+      });
     });
     this.plugin.settings.persistedSessions = list;
     void this.plugin.saveSettings();
@@ -533,6 +540,7 @@ export class TerminalSessionManager {
     const vaultPath = this.plugin.getVaultPath();
     const refs: ThreadRef[] = [];
     this.sessions.forEach(s => {
+      if (s.agent === "codex") return; // thread saving reads Claude transcripts only
       refs.push({
         name: s.name,
         session: s.claudeSessionId,
@@ -564,6 +572,10 @@ export class TerminalSessionManager {
         let id = entry.claudeSessionId;
         if (id && seen.has(id)) id = undefined;
         if (id) seen.add(id);
+        if (entry.agent === "codex") {
+          this.createSession(entry.name, true, true, undefined, entry.remote, undefined, false, "codex");
+          continue;
+        }
         this.createSession(entry.name, !!id, true, id, entry.remote);
       }
     } finally {
@@ -632,6 +644,7 @@ export class TerminalSessionManager {
       remote: session.remote || undefined,
       userNamed: session.userNamed,
       closedAt: Date.now(),
+      agent: session.agent === "codex" ? "codex" : undefined,
     });
     if (next !== settings.recentlyClosed) {
       settings.recentlyClosed = next;
@@ -718,7 +731,7 @@ export class TerminalSessionManager {
       // Remote sessions always launch (a remote tab that doesn't connect
       // is pointless); local launch stays behind the autoLaunchClaude toggle.
       if (session.remote) {
-        const cmd = buildRemoteLaunchCommand(session.remote, session.claudeSessionId);
+        const cmd = buildRemoteLaunchCommand(session.remote, session.claudeSessionId, session.agent);
         setTimeout(() => {
           session.ptyProcess?.write(cmd + "\r");
         }, 300);
@@ -726,7 +739,13 @@ export class TerminalSessionManager {
           session.terminal?.scrollToBottom();
         }, 1500);
 
-        this.detectClaudeSessionId(session);
+        if (session.agent === "claude") this.detectClaudeSessionId(session);
+      } else if (session.agent === "codex") {
+        // Codex tabs always launch codex (that's the point of the tab), regardless of autoLaunchClaude.
+        const cmd = buildCodexLaunchCommand(resume);
+        setTimeout(() => {
+          session.ptyProcess?.write(cmd + "\r");
+        }, 300);
       } else if (this.plugin.settings.autoLaunchClaude || initialInput) {
         const cmd = buildLocalLaunchCommand({
           initialInput,

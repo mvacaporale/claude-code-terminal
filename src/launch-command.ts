@@ -25,3 +25,12 @@ export function buildLocalLaunchCommand(opts: {
   if (isFirstSession) return "clear && claude --continue";
   return "clear && claude";
 }
+
+/**
+ * Codex tabs: `codex` fresh, or `codex resume --last` when reopening (Codex
+ * picks the newest conversation started in this working directory). We don't
+ * track Codex session ids, so a reopened tab continues the most recent one.
+ */
+export function buildCodexLaunchCommand(resume: boolean): string {
+  return resume ? "clear && codex resume --last" : "clear && codex";
+}
