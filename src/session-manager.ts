@@ -19,7 +19,7 @@ import type { ThreadRef } from "./claude-threads";
 import { debugLog } from "./debug";
 import {
   buildRemoteLaunchCommand, killRemoteTmuxSession, killRemoteTmuxSessionAsync, makeTmuxName, probeRemoteCodexId,
-  probeRemoteSessionId, pullTranscript, pushTranscript,
+  listRemoteOutside, probeRemoteSessionId, pullTranscript, pushTranscript,
 } from "./remote";
 import { CODEX_SESSIONS_DIR, findLocalRollout, makeLocalCodexProbe, rolloutDateDir } from "./codex-session";
 import { transcriptPath } from "./claude-threads";
@@ -32,6 +32,8 @@ import type ClaudeTerminalPlugin from "./main";
 import { RECEIPT_ENV, TOKEN_ENV } from "./agent-links";
 import { SplitPair, dropFromSplit, inSplit, openSplit, switchInSplit } from "./split-layout";
 import { recordClosedSession } from "./session-history";
+import { listLocalOutsideSessions } from "./outside-sessions";
+import { OutsideSessionModal, type OutsideChoice } from "./outside-session-modal";
 
 type NodePtyModule = typeof import("node-pty");
 
@@ -81,6 +83,7 @@ export class TerminalSessionManager {
       onSendFeedback: () => this.plugin.openFeedbackModal(),
       onKillRemote: (id) => this.killRemoteSession(id),
       onMoveSession: (id) => void this.moveSession(id),
+      onOpenOutsideSession: () => this.openOutsideSession(),
       onNewDefaultSession: (agent) => this.createDefaultSession(agent),
       onToggleHighlight: async () => {
         this.plugin.settings.highlightingEnabled = !this.plugin.settings.highlightingEnabled;
@@ -138,6 +141,21 @@ export class TerminalSessionManager {
   }
 
   /** A fresh tab where new tabs go by default: the remote host, else this computer. */
+  /** Pick a Claude/Codex session started outside the plugin (this computer or the remote host) and resume it in a tab. */
+  openOutsideSession() {
+    const open = new Set<string>();
+    for (const s of this.sessions.values()) if (s.claudeSessionId) open.add(s.claudeSessionId.toLowerCase());
+    const st = this.plugin.settings;
+    const host = st.remoteHost.trim(), remotePath = st.remoteVaultPath.trim();
+    const loaders: Promise<OutsideChoice[]>[] = [
+      listLocalOutsideSessions(os.homedir(), this.plugin.getVaultPath(), open).then((l) => l.map((x) => ({ ...x, host: null }))),
+    ];
+    if (host && remotePath) loaders.push(listRemoteOutside(host, remotePath, open).then((l) => l.map((x) => ({ ...x, host }))));
+    new OutsideSessionModal(this.plugin.app, loaders, (c) => {
+      this.createSession(c.title, true, false, c.id, c.host ? true : undefined, undefined, false, c.agent);
+    }).open();
+  }
+
   createDefaultSession(agent: AgentKind = "claude") {
     this.createSession(undefined, false, false, undefined, this.remoteByDefault() || undefined, undefined, false, agent);
   }

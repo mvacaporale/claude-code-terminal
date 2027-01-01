@@ -125,6 +125,8 @@ Show two tabs at once: click the columns button in the tab bar (pairs the curren
 
 Each tab remembers its conversation id and reopening or restoring the tab resumes that conversation: Claude tabs read it from `~/.claude/sessions/<pid>.json` shortly after launch and run `claude --resume <id>`; Codex tabs find their rollout file in `~/.codex/sessions/` (it appears after the first message) and run `codex resume <id>`. A tab whose id was never captured starts a fresh conversation instead of guessing with `claude --continue`. Only the first tab of a brand-new window continues the most recent conversation.
 
+**Sessions started elsewhere:** right-click the **+** and choose **Open a session started elsewhere…** (or run the command of the same name) to pick up a Claude or Codex conversation you started in a separate terminal. It lists the last 14 days of sessions in the vault folder, on this computer and on the remote host, newest first, with Codex's thread name or the first thing you typed; sessions already in a tab are left out. Type to filter, or paste the start of a session id. The pick opens in a tab where it ran and resumes it (`claude --resume <id>` / `codex resume <id>`). Close it in the other terminal first so it doesn't run in two places.
+
 The plugin strips Claude session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_CHILD_SESSION`, ...) from each tab's environment. Without that, an Obsidian started from inside a Claude session (say, an agent restarting it) passes them on, every tab runs as a child of that old session, and its conversation is never saved or resumable.
 
 ## Configuration
@@ -255,7 +257,7 @@ changes the output folder). Needs Xvfb, Playwright, a C++ toolchain, and network
 releases. node-pty is built against Node's own headers, which works because it uses N-API, so the
 Electron headers aren't needed.
 
-`scripts/remote-scenario.mjs` tests remote tabs end to end: remote-by-default, Codex ids, moving
+`scripts/outside-scenario.mjs` does the same for *Open a session started elsewhere*. `scripts/remote-scenario.mjs` tests remote tabs end to end: remote-by-default, Codex ids, moving
 tabs both ways, plugin reload and a remote reboot. It runs against a fake remote box on the same
 Linux machine (`sudo bash scripts/remote-test-setup.sh`: sshd, a `remote` user as ssh host
 `testbox`, mosh, and the fake `claude`/`codex` CLIs in `scripts/fake-*`). See the top of the

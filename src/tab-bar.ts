@@ -20,6 +20,7 @@ export interface TabBarHost {
   onKillRemote(id: string): void;
   /** Move a tab between this computer and the remote host, keeping its conversation. */
   onMoveSession(id: string): void;
+  onOpenOutsideSession(): void;
   /** A fresh tab where new tabs go by default (the remote host unless turned off). */
   onNewDefaultSession(agent: AgentKind): void;
   onToggleHighlight(): Promise<void>;
@@ -274,6 +275,12 @@ export class TerminalTabBar {
         item.setTitle(`New Codex session on ${remoteHost || "remote (not configured)"}`)
           .setIcon("bot")
           .onClick(() => this.host.onNewSession(undefined, false, undefined, true, "codex"))
+      );
+      menu.addSeparator();
+      menu.addItem((item) =>
+        item.setTitle("Open a session started elsewhere…")
+          .setIcon("import")
+          .onClick(() => this.host.onOpenOutsideSession())
       );
       menu.showAtMouseEvent(e);
     });

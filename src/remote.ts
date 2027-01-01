@@ -1,4 +1,5 @@
 import { exec } from "child_process";
+import { listRemoteOutsideSessions, type OutsideSession } from "./outside-sessions";
 import type { RemoteInfo } from "./types";
 import { buildRemoteCodexProbeScript, parseRemoteCodexProbe } from "./codex-session";
 
@@ -219,4 +220,9 @@ export function killRemoteTmuxSessionAsync(remote: RemoteInfo): Promise<void> {
 export function killRemoteTmuxSession(remote: RemoteInfo, cb: (err: Error | null) => void): void {
   const cmd = `ssh ${SSH_OPTS} ${shellQuote(remote.host)} ${shellQuote(`tmux kill-session -t ${remote.tmuxName}`)}`;
   exec(cmd, { timeout: 10000 }, (err) => cb(err ?? null));
+}
+
+/** Claude/Codex sessions started outside the plugin in the remote working directory; [] on any failure. */
+export function listRemoteOutside(host: string, remotePath: string, open: Set<string>): Promise<OutsideSession[]> {
+  return listRemoteOutsideSessions(host, remoteDir(remotePath), open, SSH_OPTS, shellQuote);
 }
