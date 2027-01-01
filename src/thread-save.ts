@@ -5,6 +5,7 @@ import * as path from "path";
 import type ClaudeTerminalPlugin from "./main";
 import { ThreadGroup, ThreadRef, transcriptPath, upsertThreadGroup } from "./claude-threads";
 import { archiveTranscript, threadsDir } from "./thread-archive";
+import { findLocalRollout } from "./codex-session";
 
 /**
  * URI query params. Recognized keys: `note` (target path), `group` (group name),
@@ -61,14 +62,17 @@ export async function handleSaveThreads(plugin: ClaudeTerminalPlugin, params: Sa
 
   // Archive each local thread's transcript; remote transcripts live on the host (skipped for now).
   const home = os.homedir();
-  const saved: ThreadRef[] = refs.map((r) => {
+  const saved: ThreadRef[] = [];
+  for (const r of refs) {
     const ref: ThreadRef = { name: r.name, session: r.session, cwd: r.cwd, remote: r.remote ?? null };
+    if (r.agent === "codex") ref.agent = "codex";
     if (!r.remote && r.session) {
-      const archived = archiveTranscript(transcriptPath(home, r.cwd, r.session), archiveDir);
+      const src = r.agent === "codex" ? await findLocalRollout(r.session) : transcriptPath(home, r.cwd, r.session);
+      const archived = src ? archiveTranscript(src, archiveDir) : null;
       if (archived) ref.archive = archived;
     }
-    return ref;
-  });
+    saved.push(ref);
+  }
 
   const groupData: ThreadGroup = { group, threads: saved };
   const file = await ensureNote(plugin, note);

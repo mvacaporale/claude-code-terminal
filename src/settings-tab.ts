@@ -183,6 +183,17 @@ export class ClaudeTerminalSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Open new tabs on the remote host")
+      .setDesc("The + button opens Claude on the remote host, and Shift-click opens Codex there. Local sessions stay in its right-click menu. Off: + opens tabs on this computer. Without a remote host set, tabs always open here.")
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.newTabsRemote).onChange(async (value) => {
+          this.plugin.settings.newTabsRemote = value;
+          await this.plugin.saveSettings();
+          this.plugin.refreshAllTabBars();
+        })
+      );
+
+    new Setting(containerEl)
       .setName("Clear session history")
       .setDesc(`${this.plugin.settings.sessionHistory.length} saved session names`)
       .addButton((btn) =>

@@ -53,7 +53,7 @@ export class ClaudeTerminalView extends ItemView {
         ? this.manager.restoreSessions()
         : false;
       if (!restored) {
-        this.manager.createSession();
+        this.manager.createDefaultSession();
       }
     }, 100);
   }
@@ -81,7 +81,7 @@ export class ClaudeTerminalView extends ItemView {
     });
     menu.addItem((item) => {
       item.setTitle("New terminal session").setIcon("plus")
-        .onClick(() => this.manager?.createSession());
+        .onClick(() => this.manager?.createDefaultSession());
     });
     menu.addItem((item) => {
       item.setTitle("Clear terminal").setIcon("eraser")
@@ -115,7 +115,8 @@ export class ClaudeTerminalView extends ItemView {
   // Public API for plugin
 
   createSession(name?: string, initialInput?: string) {
-    this.manager?.createSession(name, false, false, undefined, undefined, initialInput);
+    if (!name && !initialInput) this.manager?.createDefaultSession();
+    else this.manager?.createSession(name, false, false, undefined, undefined, initialInput);
   }
 
   refreshTheme() {

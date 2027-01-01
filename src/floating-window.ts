@@ -104,7 +104,7 @@ export class FloatingWindow {
       if (!this.sessionManager && this.tabBarEl && this.sessionsEl) {
         this.sessionManager = new TerminalSessionManager(this.plugin, this.tabBarEl, this.sessionsEl);
       }
-      this.sessionManager?.createSession();
+      this.sessionManager?.createDefaultSession();
     } else {
       this.sessionManager.refitActive();
     }
@@ -124,7 +124,8 @@ export class FloatingWindow {
   }
 
   createSession(name?: string, initialInput?: string) {
-    this.sessionManager?.createSession(name, false, false, undefined, undefined, initialInput);
+    if (!name && !initialInput) this.sessionManager?.createDefaultSession();
+    else this.sessionManager?.createSession(name, false, false, undefined, undefined, initialInput);
   }
 
   refreshTheme() {

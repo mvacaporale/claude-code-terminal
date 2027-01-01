@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import * as path from "path";
 import * as os from "os";
-import { promises as fsp } from "fs";
+import { promises as fsp, existsSync } from "fs";
 import type {
   PersistedSession,
   RemoteInfo,
@@ -17,7 +17,12 @@ import { TerminalTabBar } from "./tab-bar";
 import { makeLocalProbe, watchForClaudeSessionId } from "./claude-session";
 import type { ThreadRef } from "./claude-threads";
 import { debugLog } from "./debug";
-import { buildRemoteLaunchCommand, killRemoteTmuxSession, makeTmuxName, probeRemoteSessionId } from "./remote";
+import {
+  buildRemoteLaunchCommand, killRemoteTmuxSession, killRemoteTmuxSessionAsync, makeTmuxName, probeRemoteCodexId,
+  probeRemoteSessionId, pullTranscript, pushTranscript,
+} from "./remote";
+import { CODEX_SESSIONS_DIR, findLocalRollout, makeLocalCodexProbe, rolloutDateDir } from "./codex-session";
+import { transcriptPath } from "./claude-threads";
 import { cleanCopyText, normalizeCssColor, openExternalLink } from "./text-utils";
 import { closePty, trackPty } from "./pty-registry";
 import { buildCodexLaunchCommand, buildLocalLaunchCommand } from "./launch-command";
@@ -53,6 +58,8 @@ export class TerminalSessionManager {
   private nodePtyModule: NodePtyModule | null = null;
   private persist: boolean;
   private isRestoring = false;
+  /** Set while a tab is being moved, so its old half isn't listed as recently closed. */
+  private rememberClosedSkip = false;
 
   constructor(plugin: ClaudeTerminalPlugin, tabBar: HTMLElement, sessionsContainer: HTMLElement, persist = false) {
     this.plugin = plugin;
@@ -73,6 +80,8 @@ export class TerminalSessionManager {
       onForkSession: () => this.forkActiveSession(),
       onSendFeedback: () => this.plugin.openFeedbackModal(),
       onKillRemote: (id) => this.killRemoteSession(id),
+      onMoveSession: (id) => void this.moveSession(id),
+      onNewDefaultSession: (agent) => this.createDefaultSession(agent),
       onToggleHighlight: async () => {
         this.plugin.settings.highlightingEnabled = !this.plugin.settings.highlightingEnabled;
         await this.plugin.saveSettings();
@@ -122,6 +131,17 @@ export class TerminalSessionManager {
     this.createSession(`${active.name} (fork)`, true, false, active.claudeSessionId, undefined, undefined, true);
   }
 
+  /** Whether new tabs go to the remote host by default (setting on and a host configured). */
+  private remoteByDefault(): boolean {
+    const s = this.plugin.settings;
+    return s.newTabsRemote && !!s.remoteHost.trim() && !!s.remoteVaultPath.trim();
+  }
+
+  /** A fresh tab where new tabs go by default: the remote host, else this computer. */
+  createDefaultSession(agent: AgentKind = "claude") {
+    this.createSession(undefined, false, false, undefined, this.remoteByDefault() || undefined, undefined, false, agent);
+  }
+
   createSession(name?: string, resume = false, isRestored = false, claudeSessionId?: string, remote?: RemoteInfo | boolean, initialInput?: string, fork = false, agent: AgentKind = "claude") {
     // `remote === true` is a fresh UI request: snapshot host/path from
     // settings and mint a tmux name. A RemoteInfo object (restore/history)
@@ -142,10 +162,10 @@ export class TerminalSessionManager {
     this.sessionCounter++;
     const id = `session-${Date.now()}-${this.sessionCounter}`;
     const userNamed = !!name;
-    const sessionName = name || `Session ${this.sessions.size + 1}`;
+    const sessionName = name || `${agent === "codex" ? "Codex" : "Session"} ${this.sessions.size + 1}`;
 
-    if (userNamed && agent === "claude") {
-      this.plugin.addSessionToHistory(sessionName, claudeSessionId || undefined, remoteInfo || undefined);
+    if (userNamed) {
+      this.plugin.addSessionToHistory(sessionName, claudeSessionId || undefined, remoteInfo || undefined, agent);
     }
 
     const container = this.sessionsContainer.createDiv({ cls: "claude-terminal-session" });
@@ -455,7 +475,7 @@ export class TerminalSessionManager {
       if (remaining.length > 0) {
         this.switchToSession(remaining[remaining.length - 1]);
       } else {
-        this.createSession();
+        this.createDefaultSession();
         return;
       }
     } else if (wasSplit) {
@@ -491,7 +511,7 @@ export class TerminalSessionManager {
     if (trimmed.length === 0) return;
     session.name = trimmed;
     session.userNamed = true;
-    this.plugin.addSessionToHistory(trimmed, session.claudeSessionId || undefined, session.remote || undefined);
+    this.plugin.addSessionToHistory(trimmed, session.claudeSessionId || undefined, session.remote || undefined, session.agent);
     this.renderTabBar();
     this.persistSessions();
   }
@@ -541,12 +561,12 @@ export class TerminalSessionManager {
     const vaultPath = this.plugin.getVaultPath();
     const refs: ThreadRef[] = [];
     this.sessions.forEach(s => {
-      if (s.agent === "codex") return; // thread saving reads Claude transcripts only
       refs.push({
         name: s.name,
         session: s.claudeSessionId,
         cwd: s.remote ? s.remote.path : vaultPath,
         remote: s.remote,
+        ...(s.agent === "codex" ? { agent: "codex" as const } : {}),
       });
     });
     return refs;
@@ -558,7 +578,8 @@ export class TerminalSessionManager {
    * run `claude --continue` and open whichever conversation was most recent.
    */
   reopenThread(ref: ThreadRef) {
-    this.createSession(ref.name, !!ref.session, false, ref.session ?? undefined, ref.remote ?? undefined);
+    this.createSession(ref.name, !!ref.session, false, ref.session ?? undefined, ref.remote ?? undefined,
+      undefined, false, ref.agent === "codex" ? "codex" : "claude");
   }
 
   restoreSessions(): boolean {
@@ -574,7 +595,7 @@ export class TerminalSessionManager {
         if (id && seen.has(id)) id = undefined;
         if (id) seen.add(id);
         if (entry.agent === "codex") {
-          this.createSession(entry.name, true, true, undefined, entry.remote, undefined, false, "codex");
+          this.createSession(entry.name, true, true, id, entry.remote, undefined, false, "codex");
           continue;
         }
         this.createSession(entry.name, !!id, true, id, entry.remote);
@@ -638,6 +659,7 @@ export class TerminalSessionManager {
 
   /** Keep a closed tab reopenable from the history menu, named or not. */
   private rememberClosed(session: TerminalSession) {
+    if (this.rememberClosedSkip) return; // the tab was moved, not closed
     const settings = this.plugin.settings;
     const next = recordClosedSession(settings.recentlyClosed ?? [], {
       name: session.name,
@@ -657,7 +679,7 @@ export class TerminalSessionManager {
     // Keep a saved thread's vault archive fresh with any conversation since the
     // last save (no-op unless this session was previously saved to a note).
     if (session.claudeSessionId && !session.remote) {
-      this.plugin.refreshArchiveIfTracked(session.claudeSessionId, this.plugin.getVaultPath());
+      this.plugin.refreshArchiveIfTracked(session.claudeSessionId, this.plugin.getVaultPath(), session.agent);
     }
     session.resizeObserver?.disconnect();
     if (session.fitDebounceTimer) clearTimeout(session.fitDebounceTimer);
@@ -712,6 +734,8 @@ export class TerminalSessionManager {
           ...cleanPtyEnv(process.env),
           TERM: "xterm-256color",
           COLORTERM: "truecolor",
+          // Tells Claude Code's "Auto" theme whether Obsidian is light or dark.
+          COLORFGBG: document.body.classList.contains("theme-dark") ? "15;0" : "0;15",
           // Lets the agent open obsidian://claude-new-tab and claude-feedback links (agent-links.ts).
           [TOKEN_ENV]: this.plugin.settings.agentToken,
           [RECEIPT_ENV]: this.plugin.agentReceiptPath(),
@@ -736,6 +760,7 @@ export class TerminalSessionManager {
       if (session.remote) {
         const cmd = buildRemoteLaunchCommand(
           session.remote, session.claudeSessionId, session.agent, this.plugin.settings.remoteUseMosh,
+          document.body.classList.contains("theme-dark"),
         );
         setTimeout(() => {
           session.ptyProcess?.write(cmd + "\r");
@@ -745,12 +770,14 @@ export class TerminalSessionManager {
         }, 1500);
 
         if (session.agent === "claude") this.detectClaudeSessionId(session);
+        else this.detectCodexSessionId(session);
       } else if (session.agent === "codex") {
         // Codex tabs always launch codex (that's the point of the tab), regardless of autoLaunchClaude.
-        const cmd = buildCodexLaunchCommand(resume);
+        const cmd = buildCodexLaunchCommand(resume, session.claudeSessionId);
         setTimeout(() => {
           session.ptyProcess?.write(cmd + "\r");
         }, 300);
+        this.detectCodexSessionId(session);
       } else if (this.plugin.settings.autoLaunchClaude || initialInput) {
         const cmd = buildLocalLaunchCommand({
           initialInput,
@@ -821,6 +848,114 @@ export class TerminalSessionManager {
           if (sessionId) this.applyDetectedSessionId(session, sessionId);
         });
       }, SESSION_ID_REFRESH_MS);
+    }
+  }
+
+  /**
+   * Follow a Codex tab's conversation id. Codex may only write its rollout once
+   * the first message is sent, so this keeps looking (quickly at first); a local
+   * tab keeps following it afterwards too, since `/resume` can switch it.
+   */
+  private detectCodexSessionId(session: TerminalSession) {
+    const launchTime = Date.now();
+    const claimed = () => {
+      const ids = new Set<string>();
+      this.sessions.forEach(s => { if (s !== session && s.claudeSessionId) ids.add(s.claudeSessionId); });
+      return ids;
+    };
+    let probe: () => Promise<string | null>;
+    if (session.remote) {
+      const remote = session.remote;
+      probe = () => probeRemoteCodexId(remote, launchTime, claimed());
+    } else {
+      const shellPid = session.ptyProcess?.pid;
+      if (!shellPid) return;
+      probe = makeLocalCodexProbe(shellPid, this.plugin.getVaultPath(), launchTime, claimed);
+    }
+    const initialId = session.claudeSessionId;
+    const started = Date.now();
+    const tick = () => {
+      if (!this.sessions.has(session.id) || !session.ptyProcess) return;
+      void probe().then(id => {
+        if (id && id !== session.claudeSessionId) this.applyDetectedSessionId(session, id);
+        const found = !!session.claudeSessionId && (session.claudeSessionId !== initialId || !!id);
+        const age = Date.now() - started;
+        if (session.remote && (found || age > 2 * 3600_000)) return; // each remote check is an ssh round trip
+        session.idRefreshTimer = setTimeout(tick, age < 60_000 ? 4000 : SESSION_ID_REFRESH_MS) as unknown as NodeJS.Timeout;
+      });
+    };
+    session.idRefreshTimer = setTimeout(tick, 3000) as unknown as NodeJS.Timeout;
+  }
+
+  /**
+   * Move a tab between this computer and the remote host, keeping its
+   * conversation: the agent is stopped, its transcript copied across, and a
+   * tab in the same place resumes it there. Without a conversation id yet,
+   * the new tab simply starts fresh on the other side.
+   */
+  async moveSession(id: string) {
+    const session = this.sessions.get(id);
+    if (!session) return;
+    const toRemote = !session.remote;
+    const s = this.plugin.settings;
+    if (toRemote && (!s.remoteHost.trim() || !s.remoteVaultPath.trim())) {
+      new Notice("Configure a remote host and working directory in the Claude Terminal settings first.");
+      return;
+    }
+    const agent = session.agent;
+    const convId = session.claudeSessionId;
+    const where = toRemote ? s.remoteHost.trim() : "this computer";
+    const notice = new Notice(`Moving “${session.name}” to ${where}…`, 0);
+    const vaultPath = this.plugin.getVaultPath();
+    const order = Array.from(this.sessions.keys());
+    const index = order.indexOf(id);
+    const oldRemote = session.remote;
+    try {
+      // Stop the agent first so its transcript is complete.
+      if (session.ptyProcess) { closePty(session.ptyProcess); session.ptyProcess = null; }
+      if (oldRemote) await killRemoteTmuxSessionAsync(oldRemote);
+      await new Promise(r => setTimeout(r, 800));
+      let carried = false;
+      if (convId) {
+        if (toRemote) {
+          const target = { host: s.remoteHost.trim(), path: s.remoteVaultPath.trim(), tmuxName: "" };
+          const local = agent === "codex" ? await findLocalRollout(convId) : transcriptPath(os.homedir(), vaultPath, convId);
+          if (local && existsSync(local)) {
+            const rel = agent === "codex" ? path.join(rolloutDateDir(path.basename(local)) ?? "", path.basename(local)) : undefined;
+            await pushTranscript(target, agent, convId, local, rel);
+            carried = true;
+          }
+        } else if (oldRemote) {
+          const { data, remotePath } = await pullTranscript(oldRemote, agent, convId);
+          let dest: string;
+          if (agent === "codex") {
+            const base = path.basename(remotePath);
+            dest = (await findLocalRollout(convId)) ?? path.join(CODEX_SESSIONS_DIR, rolloutDateDir(base) ?? "", base);
+          } else {
+            dest = transcriptPath(os.homedir(), vaultPath, convId);
+          }
+          await fsp.mkdir(path.dirname(dest), { recursive: true });
+          await fsp.writeFile(dest, data);
+          carried = true;
+        }
+      }
+      this.rememberClosedSkip = true;
+      this.createSession(session.userNamed ? session.name : undefined, carried, false, carried ? convId ?? undefined : undefined,
+        toRemote ? true : undefined, undefined, false, agent);
+      const newId = Array.from(this.sessions.keys()).pop()!;
+      this.closeSession(id);
+      const keys = Array.from(this.sessions.keys());
+      const anchor = keys[index];
+      if (anchor && anchor !== newId) this.reorderSession(newId, anchor, true);
+      notice.setMessage(carried || !convId
+        ? `Moved “${session.name}” to ${where}.`
+        : `Couldn't find the conversation to carry over, so “${session.name}” started fresh on ${where}.`);
+    } catch (err) {
+      notice.setMessage(`Couldn't move “${session.name}”: ${String(err)}. Reopen it from the history menu.`);
+      this.rememberClosed(session);
+    } finally {
+      this.rememberClosedSkip = false;
+      setTimeout(() => notice.hide(), 6000);
     }
   }
 
