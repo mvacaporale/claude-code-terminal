@@ -16,6 +16,17 @@ export function shellQuote(s: string): string {
 }
 
 /**
+ * The remote working directory as a shell word for the remote shell. A leading
+ * `~` becomes `"$HOME"` (single quotes would keep it literal, and tmux would
+ * then start in the home folder instead).
+ */
+export function remoteDir(p: string): string {
+  if (p === "~") return '"$HOME"';
+  if (p.startsWith("~/")) return `"$HOME"/${shellQuote(p.slice(2))}`;
+  return shellQuote(p);
+}
+
+/**
  * Stable tmux session name for one tab. Only [a-z0-9-]: tmux targets
  * treat '.' and ':' as pane/window separators.
  */
@@ -41,10 +52,14 @@ export function buildRemoteLaunchCommand(
   // Codex: a new tmux session starts `codex`; after a reboot the session is gone and
   // `-A` recreates it, so that case can't be told apart here. Both start fresh.
   const claudeCmd = agent === "codex" ? "codex" : safeId ? `claude --resume ${safeId}` : "claude";
+  const dir = remoteDir(remote.path);
+  // tmux silently falls back to $HOME when -c names a missing folder, so the
+  // pane also cd's there itself and says so if it can't.
+  const inPane = `cd ${dir} || echo "Remote working directory not found: ${remote.path.replace(/["$`\\]/g, "")}"; ${claudeCmd}; exec bash -l`;
   const remoteCmd =
     `tmux new-session -A -s ${remote.tmuxName} ` +
-    `-c ${shellQuote(remote.path)} ` +
-    `${shellQuote(claudeCmd + "; exec bash -l")}`;
+    `-c ${dir} ` +
+    `${shellQuote(inPane)}`;
   return `clear && ssh -t ${shellQuote(remote.host)} ${shellQuote(remoteCmd)}`;
 }
 
