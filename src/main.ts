@@ -21,6 +21,7 @@ import { HighlightNoteSync } from "./highlight-note";
 import { ThreadRef, resumeTarget, transcriptPath } from "./claude-threads";
 import { handleSaveThreads } from "./thread-save";
 import { archiveTranscript, rehydrateIfMissing, threadsDir } from "./thread-archive";
+import { CODEX_SESSIONS_DIR, findLocalRollout, rolloutDateDir } from "./codex-session";
 import { renderThreadBlock, ThreadReadModal } from "./thread-block-view";
 import { FeedbackModal } from "./feedback-modal";
 import { fileFeedbackIssue, isFeedbackConfigured } from "./feedback-github";
@@ -238,14 +239,17 @@ export default class ClaudeTerminalPlugin extends Plugin {
 
   // ---- Session history ----
 
-  addSessionToHistory(name: string, sessionId?: string, remote?: RemoteInfo) {
+  addSessionToHistory(name: string, sessionId?: string, remote?: RemoteInfo, agent: "claude" | "codex" = "claude") {
     const history = this.settings.sessionHistory;
     // Preserve a previously detected session id when re-adding the same name
     // without one (e.g. a fresh tab created before detection has run) —
     // otherwise the history entry's resume target gets wiped.
     const existing = history.find(e => e.name === name);
     const filtered = history.filter(e => e.name !== name);
-    filtered.push({ name, sessionId: sessionId ?? existing?.sessionId, remote: remote ?? existing?.remote });
+    filtered.push({
+      name, sessionId: sessionId ?? existing?.sessionId, remote: remote ?? existing?.remote,
+      ...(agent === "codex" ? { agent } : {}),
+    });
     if (filtered.length > 100) {
       filtered.splice(0, filtered.length - 100);
     }
@@ -476,7 +480,9 @@ export default class ClaudeTerminalPlugin extends Plugin {
   /** Restore a purged transcript from the vault archive so `claude --resume` works. */
   private rehydrateThread(vaultPath: string, ref: ThreadRef) {
     if (ref.remote || !ref.session || !ref.archive) return;
-    const dest = transcriptPath(os.homedir(), ref.cwd, ref.session);
+    const dest = ref.agent === "codex"
+      ? path.join(CODEX_SESSIONS_DIR, rolloutDateDir(ref.archive) ?? "", ref.archive)
+      : transcriptPath(os.homedir(), ref.cwd, ref.session);
     rehydrateIfMissing(path.join(threadsDir(vaultPath), ref.archive), dest);
   }
 
@@ -532,9 +538,17 @@ export default class ClaudeTerminalPlugin extends Plugin {
    * captures conversation since the last save. No-op unless an archive already
    * exists for this session id (i.e. it was saved to a note).
    */
-  refreshArchiveIfTracked(sessionId: string | null, vaultPath: string) {
+  refreshArchiveIfTracked(sessionId: string | null, vaultPath: string, agent: "claude" | "codex" = "claude") {
     if (!sessionId) return;
     const dir = threadsDir(vaultPath);
+    if (agent === "codex") {
+      // Codex archives keep the rollout's own file name (rollout-<time>-<id>.jsonl).
+      let names: string[] = [];
+      try { names = fs.readdirSync(dir); } catch { return; }
+      if (!names.some(n => n.endsWith(`${sessionId}.jsonl`) && n.startsWith("rollout-"))) return;
+      void findLocalRollout(sessionId).then(src => { if (src) archiveTranscript(src, dir); });
+      return;
+    }
     if (!fs.existsSync(path.join(dir, `${sessionId}.jsonl`))) return;
     archiveTranscript(transcriptPath(os.homedir(), vaultPath, sessionId), dir);
   }

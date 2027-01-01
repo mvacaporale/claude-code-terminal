@@ -1,5 +1,6 @@
 import { exec } from "child_process";
 import type { RemoteInfo } from "./types";
+import { buildRemoteCodexProbeScript, parseRemoteCodexProbe } from "./codex-session";
 
 /**
  * SSH/tmux specifics for remote sessions. A remote tab is a local PTY
@@ -48,19 +49,25 @@ export function buildRemoteLaunchCommand(
   claudeSessionId?: string | null,
   agent: "claude" | "codex" = "claude",
   useMosh = false,
+  darkTheme = false,
 ): string {
   const safeId = claudeSessionId && /^[0-9a-fA-F-]+$/.test(claudeSessionId) ? claudeSessionId : null;
-  // Codex: a new tmux session starts `codex`; after a reboot the session is gone and
-  // `-A` recreates it, so that case can't be told apart here. Both start fresh.
-  const claudeCmd = agent === "codex" ? "codex" : safeId ? `claude --resume ${safeId}` : "claude";
+  // With a known id both agents resume that conversation (after a reboot, or a tab moved here).
+  const claudeCmd = agent === "codex"
+    ? (safeId ? `codex resume ${safeId}` : "codex")
+    : safeId ? `claude --resume ${safeId}` : "claude";
   const dir = remoteDir(remote.path);
   // tmux silently falls back to $HOME when -c names a missing folder, so the
   // pane also cd's there itself and says so if it can't.
   const inPane = `cd ${dir} || echo "Remote working directory not found: ${remote.path.replace(/["$`\\]/g, "")}"; ${claudeCmd}; exec bash -l`;
+  // Colors: -T RGB tells tmux this terminal shows 24-bit color (xterm.js does); Claude Code
+  // drops to 256 colors inside tmux unless CLAUDE_CODE_TMUX_TRUECOLOR is set (the logo turned
+  // pink). COLORFGBG tells its "Auto" theme whether Obsidian is light or dark (tmux can't).
+  // The status bar is hidden: the tab already says what it is. -e applies to new sessions only.
   const remoteCmd =
-    `tmux new-session -A -s ${remote.tmuxName} ` +
-    `-c ${dir} ` +
-    `${shellQuote(inPane)}`;
+    `tmux -T RGB new-session -A -s ${remote.tmuxName} ` +
+    `-c ${dir} -e COLORTERM=truecolor -e CLAUDE_CODE_TMUX_TRUECOLOR=1 -e ${shellQuote(`COLORFGBG=${colorFgBg(darkTheme)}`)} ` +
+    `${shellQuote(inPane)} \\; set-option -t ${remote.tmuxName} status off`;
   const ssh = `ssh -t ${shellQuote(remote.host)} ${shellQuote(remoteCmd)}`;
   if (!useMosh) return `clear && ${ssh}`;
   // mosh echoes typing locally (no round trip per key) and survives sleep and
@@ -71,6 +78,11 @@ export function buildRemoteLaunchCommand(
   const mosh = `LC_ALL=en_US.UTF-8 mosh ${shellQuote(remote.host)} -- sh -c ${shellQuote(remoteCmd)}`;
   return `clear && if command -v mosh >/dev/null 2>&1; then ${mosh} || { echo "mosh failed, using ssh"; ${ssh}; }; ` +
     `else echo "mosh not found, using ssh (brew install mosh)"; ${ssh}; fi`;
+}
+
+/** COLORFGBG for a light or dark background ("fg;bg" in the 16-color palette). */
+export function colorFgBg(dark: boolean): string {
+  return dark ? "15;0" : "0;15";
 }
 
 /** Marks the boundary between PID-based output and the fallback dump. */
@@ -145,6 +157,62 @@ export function probeRemoteSessionId(remote: RemoteInfo, launchTime: number): Pr
       resolve(candidates[0]?.sessionId ?? null);
     });
   });
+}
+
+/** One Codex detection attempt over SSH; null on any failure. */
+export function probeRemoteCodexId(remote: RemoteInfo, launchTime: number, claimed: Set<string>): Promise<string | null> {
+  return new Promise((resolve) => {
+    const cmd = `ssh ${SSH_OPTS} ${shellQuote(remote.host)} ${shellQuote(buildRemoteCodexProbeScript(remote.tmuxName))}`;
+    exec(cmd, { timeout: 10000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+      if (err && !stdout) { resolve(null); return; }
+      resolve(parseRemoteCodexProbe(stdout, remote.path, launchTime, claimed));
+    });
+  });
+}
+
+/**
+ * Remote shell snippet that sets $f to where a transcript lives (or goes) on the box:
+ * Claude's ~/.claude/projects/<encoded cwd>/<id>.jsonl (cwd resolved like Claude does),
+ * or Codex's rollout for the id (found by name; `dateDir/name` when writing a new one).
+ */
+export function remoteTranscriptVar(agent: "claude" | "codex", remote: RemoteInfo, id: string, rolloutRel?: string): string {
+  const safe = id.replace(/[^0-9a-fA-F-]/g, "");
+  if (agent === "claude") {
+    return `d=$(cd ${remoteDir(remote.path)} 2>/dev/null && pwd -P) || exit 3; ` +
+      `f="$HOME/.claude/projects/$(printf %s "$d" | sed 's/[^a-zA-Z0-9]/-/g')/${safe}.jsonl"`;
+  }
+  const rel = rolloutRel ? shellQuote(rolloutRel) : "''";
+  return `f=$(find "$HOME/.codex/sessions" -name 'rollout-*${safe}.jsonl' 2>/dev/null | head -1); ` +
+    `[ -n "$f" ] || f="$HOME/.codex/sessions/"${rel}`;
+}
+
+/** Stream a local file into the transcript's place on the box. */
+export function pushTranscript(remote: RemoteInfo, agent: "claude" | "codex", id: string, localFile: string,
+                               rolloutRel?: string): Promise<void> {
+  const script = `${remoteTranscriptVar(agent, remote, id, rolloutRel)}; mkdir -p "$(dirname "$f")" && cat > "$f"`;
+  return new Promise((resolve, reject) => {
+    exec(`ssh ${SSH_OPTS} ${shellQuote(remote.host)} ${shellQuote(script)} < ${shellQuote(localFile)}`,
+      { timeout: 60000 }, (err) => (err ? reject(err) : resolve()));
+  });
+}
+
+/** Read a transcript off the box; also says where it was (for Codex, its date folder). */
+export function pullTranscript(remote: RemoteInfo, agent: "claude" | "codex", id: string):
+  Promise<{ data: string; remotePath: string }> {
+  const script = `${remoteTranscriptVar(agent, remote, id)}; [ -f "$f" ] || exit 4; echo "$f"; cat "$f"`;
+  return new Promise((resolve, reject) => {
+    exec(`ssh ${SSH_OPTS} ${shellQuote(remote.host)} ${shellQuote(script)}`,
+      { timeout: 60000, maxBuffer: 256 * 1024 * 1024 }, (err, stdout) => {
+        if (err) { reject(err); return; }
+        const nl = stdout.indexOf("\n");
+        resolve({ remotePath: stdout.slice(0, nl), data: stdout.slice(nl + 1) });
+      });
+  });
+}
+
+/** Kill the remote tmux session, resolving when done (errors ignored: it may be gone already). */
+export function killRemoteTmuxSessionAsync(remote: RemoteInfo): Promise<void> {
+  return new Promise((resolve) => killRemoteTmuxSession(remote, () => resolve()));
 }
 
 /** Kill the remote tmux session (and whatever runs inside it). */

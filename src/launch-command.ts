@@ -27,10 +27,13 @@ export function buildLocalLaunchCommand(opts: {
 }
 
 /**
- * Codex tabs: `codex` fresh, or `codex resume --last` when reopening (Codex
- * picks the newest conversation started in this working directory). We don't
- * track Codex session ids, so a reopened tab continues the most recent one.
+ * Codex tabs: `codex resume <id>` when the tab's conversation is known,
+ * otherwise `codex` fresh. A reopened tab with no recorded id (saved before
+ * ids were tracked) falls back to `codex resume --last`, the newest
+ * conversation started in this folder.
  */
-export function buildCodexLaunchCommand(resume: boolean): string {
+export function buildCodexLaunchCommand(resume: boolean, codexSessionId?: string | null): string {
+  const safe = codexSessionId && /^[0-9a-fA-F-]+$/.test(codexSessionId) ? codexSessionId : null;
+  if (safe) return `clear && codex resume ${safe}`;
   return resume ? "clear && codex resume --last" : "clear && codex";
 }

@@ -64,8 +64,26 @@ function extractText(content: unknown): string {
   return "";
 }
 
+interface CodexLine {
+  type?: string;
+  payload?: { type?: string; role?: string; content?: Array<{ type?: string; text?: string }> };
+}
+
 /**
- * Render a raw transcript .jsonl into readable markdown (user + assistant turns)
+ * A Codex rollout line as a markdown turn, or null if it isn't a visible turn.
+ * Codex logs its own setup (AGENTS.md, environment) as user messages in tags; those are skipped.
+ */
+function codexTurn(d: CodexLine): string | null {
+  if (d.type !== "response_item" || d.payload?.type !== "message") return null;
+  const role = d.payload.role;
+  if (role !== "user" && role !== "assistant") return null;
+  const text = (d.payload.content ?? []).map(c => c.text ?? "").join("\n").trim();
+  if (!text || (role === "user" && /^(<environment_context>|<user_instructions>|# AGENTS\.md)/.test(text))) return null;
+  return role === "user" ? `## 👤 User\n\n${text}\n` : `## ◆ Codex\n\n${text}\n`;
+}
+
+/**
+ * Render a raw transcript .jsonl (Claude's, or a Codex rollout) into readable markdown (user + assistant turns)
  * for the "Read" action. Pure: takes the file contents, returns markdown.
  */
 export function renderTranscriptMarkdown(jsonl: string, title?: string): string {
@@ -77,6 +95,11 @@ export function renderTranscriptMarkdown(jsonl: string, title?: string): string 
     try {
       d = JSON.parse(line);
     } catch {
+      continue;
+    }
+    const codex = codexTurn(d as CodexLine);
+    if (codex) {
+      parts.push(codex);
       continue;
     }
     if (d.type === "user") {

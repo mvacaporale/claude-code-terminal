@@ -38,7 +38,7 @@ export interface TerminalHighlight {
  * even if the settings change later. tmuxName is generated once and never
  * derived from the (renamable) tab name.
  */
-/** Which CLI a tab runs. Codex tabs have no session-id tracking, fork, or thread saving. */
+/** Which CLI a tab runs. Codex tabs track their Codex session id in `claudeSessionId`; they can't fork. */
 export type AgentKind = "claude" | "codex";
 
 export interface RemoteInfo {
@@ -76,6 +76,8 @@ export interface SessionHistoryEntry {
   name: string;
   sessionId?: string;
   remote?: RemoteInfo;
+  /** Absent = claude. */
+  agent?: AgentKind;
 }
 
 /** A tab the user closed, kept so it can be reopened (named or not). */
@@ -140,6 +142,8 @@ export interface ClaudeTerminalSettings {
   persistedSessions: PersistedSession[];
   remoteHost: string;
   remoteVaultPath: string;
+  /** The + button (and new windows) open tabs on the remote host; local ones stay in its right-click menu. */
+  newTabsRemote: boolean;
   /** Connect remote tabs with mosh (local echo, survives sleep) instead of ssh; ssh when mosh is missing. */
   remoteUseMosh: boolean;
   /** "owner/name" of the repo that in-UI feedback is filed into as issues (a private repo, since this one is public). */
@@ -176,6 +180,7 @@ export const DEFAULT_SETTINGS: ClaudeTerminalSettings = {
   remoteHost: "",
   remoteVaultPath: "",
   remoteUseMosh: true,
+  newTabsRemote: true,
   feedbackRepo: "",
   feedbackToken: "",
   agentToken: "",

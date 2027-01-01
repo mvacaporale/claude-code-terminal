@@ -18,6 +18,10 @@ export interface TabBarHost {
   /** Open the in-UI feedback modal. */
   onSendFeedback(): void;
   onKillRemote(id: string): void;
+  /** Move a tab between this computer and the remote host, keeping its conversation. */
+  onMoveSession(id: string): void;
+  /** A fresh tab where new tabs go by default (the remote host unless turned off). */
+  onNewDefaultSession(agent: AgentKind): void;
   onToggleHighlight(): Promise<void>;
   getSessions(): Map<string, TerminalSession>;
   getActiveSessionId(): string | null;
@@ -111,10 +115,6 @@ export class TerminalTabBar {
         remoteIcon.title = `Remote session on ${session.remote.host} (tmux: ${session.remote.tmuxName})`;
       }
 
-      if (session.agent === "codex") {
-        tab.createSpan({ cls: "claude-terminal-tab-agent", text: "Codex", attr: { "aria-label": "Codex session" } });
-      }
-
       const nameSpan = tab.createSpan({ cls: "claude-terminal-tab-name", text: session.name });
       nameSpan.title = session.name; // full name when the label is truncated
 
@@ -165,6 +165,15 @@ export class TerminalTabBar {
             item.setTitle("Open side by side")
               .setIcon("columns-2")
               .onClick(() => this.host.onSplit(session.id))
+          );
+        }
+        {
+          items++;
+          const host = this.host.getSettings().remoteHost.trim() || "remote";
+          menu.addItem((item) =>
+            item.setTitle(session.remote ? "Move to this computer" : `Move to ${host}`)
+              .setIcon(session.remote ? "laptop" : "server")
+              .onClick(() => this.host.onMoveSession(session.id))
           );
         }
         if (session.remote) {
@@ -231,13 +240,14 @@ export class TerminalTabBar {
       });
     }
 
-    // New tab button: click = local, shift+click = remote, right-click = menu
+    // New tab button: click = Claude, shift+click = Codex (both on the remote host by default), right-click = menu
     const newBtn = actionsWrapper.createDiv({ cls: "claude-terminal-tab-action", attr: { "aria-label": "New session" } });
     setIcon(newBtn, "plus");
-    newBtn.title = "New session (shift+click: remote, right-click: choose)";
-    newBtn.addEventListener("click", (e) =>
-      this.host.onNewSession(undefined, false, undefined, e.shiftKey || undefined)
-    );
+    const settingsNow = this.host.getSettings();
+    const defaultWhere = settingsNow.newTabsRemote && settingsNow.remoteHost.trim() && settingsNow.remoteVaultPath.trim()
+      ? ` on ${settingsNow.remoteHost.trim()}` : "";
+    newBtn.title = `New Claude session${defaultWhere} (shift+click: Codex, right-click: choose)`;
+    newBtn.addEventListener("click", (e) => this.host.onNewDefaultSession(e.shiftKey ? "codex" : "claude"));
     newBtn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const remoteHost = this.host.getSettings().remoteHost.trim();
@@ -431,7 +441,7 @@ export class TerminalTabBar {
       const nameEl = row.createSpan({ cls: "claude-terminal-history-name", text: entry.name });
       nameEl.addEventListener("click", () => {
         this.closeHistoryMenu();
-        this.host.onNewSession(entry.name, true, entry.sessionId, entry.remote);
+        this.host.onNewSession(entry.name, true, entry.sessionId, entry.remote, entry.agent);
       });
 
       const delBtn = row.createSpan({ cls: "claude-terminal-history-delete" });

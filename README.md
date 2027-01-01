@@ -123,7 +123,7 @@ Show two tabs at once: click the columns button in the tab bar (pairs the curren
 
 ## Resuming tabs
 
-Each tab remembers its Claude session id (read from `~/.claude/sessions/<pid>.json` shortly after launch), and reopening or restoring the tab runs `claude --resume <id>`. A tab whose id was never captured starts a fresh conversation instead of guessing with `claude --continue`. Only the first tab of a brand-new window continues the most recent conversation.
+Each tab remembers its conversation id and reopening or restoring the tab resumes that conversation: Claude tabs read it from `~/.claude/sessions/<pid>.json` shortly after launch and run `claude --resume <id>`; Codex tabs find their rollout file in `~/.codex/sessions/` (it appears after the first message) and run `codex resume <id>`. A tab whose id was never captured starts a fresh conversation instead of guessing with `claude --continue`. Only the first tab of a brand-new window continues the most recent conversation.
 
 The plugin strips Claude session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_CHILD_SESSION`, ...) from each tab's environment. Without that, an Obsidian started from inside a Claude session (say, an agent restarting it) passes them on, every tab runs as a child of that old session, and its conversation is never saved or resumable.
 
@@ -138,6 +138,7 @@ Open Settings > Claude Obsidian Plugin:
 | Font size | Terminal font size | 13px |
 | Remote host | SSH destination for remote sessions | Empty (disabled) |
 | Remote working directory | Directory Claude and Codex run in on the remote (`~/` works) | Empty |
+| Open new tabs on the remote host | Plain **+** opens Claude on the remote host and Shift-click **+** opens Codex there; local tabs are in the **+** right-click menu | On (when a remote host is set) |
 | Connect with mosh | Use mosh instead of ssh for new remote tabs (ssh if mosh is missing) | On |
 | Feedback repo | `owner/name` of the private repo feedback is filed into | Empty (feedback off) |
 | Feedback GitHub token | Fine-grained token for that repo only | Empty (feedback off) |
@@ -150,7 +151,11 @@ You can run Claude Code on a remote machine (e.g. an always-on server holding a 
 
 **Setup:** fill in *Remote host* (an ssh alias or `user@host`) and *Remote working directory* in the plugin settings.
 
-**Creating a remote session:** shift+click the **+** button in the tab bar, or right-click it and choose "New session on \<host\>". Remote tabs show a small server icon.
+**Creating a remote session:** with *Open new tabs on the remote host* on (the default), the **+** button opens Claude on the remote host and Shift-click **+** opens Codex there. Right-click **+** for local sessions. With the setting off, **+** opens local Claude and Shift-click opens local Codex. Remote tabs show a small server icon.
+
+**Moving a tab:** right-click a tab and choose **Move to \<host\>** or **Move to this computer**. The conversation moves with it: the plugin copies the transcript (Claude's `~/.claude/projects/…` file or Codex's rollout) to the other side and resumes it there, in the same tab position. What doesn't move: files that exist on only one side, anything running in the old tab, and its scrollback. Moving a remote tab away stops its tmux session.
+
+**Colors:** remote tabs run with 24-bit color (`tmux -T RGB`, `COLORTERM=truecolor`, `CLAUDE_CODE_TMUX_TRUECOLOR=1`), tell Claude whether Obsidian is light or dark (`COLORFGBG`), and hide tmux's status bar. Claude follows that hint only with its theme on **Auto**: if a remote tab still looks dark on a light theme, run `/theme` there and pick Auto once. tmux sessions started before this change keep their old colors until they're recreated.
 
 **Lifecycle:** each remote tab runs inside a named tmux session on the remote, so:
 - Closing the tab (x) only **detaches** — Claude keeps running on the remote.
@@ -162,11 +167,12 @@ You can run Claude Code on a remote machine (e.g. an always-on server holding a 
 
 ## Codex tabs
 
-Right-click the **+** and choose **New local Codex session** or **New Codex session on \<host\>** to run the [Codex CLI](https://github.com/openai/codex) in a tab instead of Claude. Codex tabs carry a green **Codex** badge. They need `codex` installed and signed in where they run (`npm i -g @openai/codex`, then `codex login`).
+Shift-click the **+** (remote host) or right-click it and choose **New local Codex session** / **New Codex session on \<host\>** to run the [Codex CLI](https://github.com/openai/codex) in a tab instead of Claude. New Codex tabs are named "Codex N". They need `codex` installed and signed in where they run (`npm i -g @openai/codex`, then `codex login`).
 
 - Remote Codex tabs work like remote Claude tabs: they run in tmux on the remote (named `obs-codex-…`), survive closing the tab or the laptop, and can be attached from anywhere, e.g. a phone: `ssh <host>`, `tmux ls`, `tmux attach -t obs-codex-…`. Remote Claude tabs are `obs-…`.
-- Codex tabs are restored on reload. A local one reopens with `codex resume --last` (the newest Codex conversation in the vault folder); the plugin doesn't track Codex conversation ids.
-- Claude-only features skip Codex tabs: fork, named session history, and saving threads to a note.
+- Codex tabs are restored on reload and resume their own conversation by id (`codex resume <id>`), like Claude tabs; renamed Codex tabs appear in session history. A tab whose id wasn't found yet (no message sent) falls back to `codex resume --last` locally.
+- Saving threads to a note includes Codex tabs: their rollout is archived with the note and rendered with a "◆ Codex" heading.
+- Fork is Claude-only.
 
 ## Feedback
 
@@ -248,6 +254,12 @@ the tab menu; copy it and pass `--scenario path/to/yours.mjs` to shoot something
 changes the output folder). Needs Xvfb, Playwright, a C++ toolchain, and network access to GitHub
 releases. node-pty is built against Node's own headers, which works because it uses N-API, so the
 Electron headers aren't needed.
+
+`scripts/remote-scenario.mjs` tests remote tabs end to end: remote-by-default, Codex ids, moving
+tabs both ways, plugin reload and a remote reboot. It runs against a fake remote box on the same
+Linux machine (`sudo bash scripts/remote-test-setup.sh`: sshd, a `remote` user as ssh host
+`testbox`, mosh, and the fake `claude`/`codex` CLIs in `scripts/fake-*`). See the top of the
+scenario file for the command.
 
 
 ```

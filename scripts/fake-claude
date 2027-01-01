@@ -1,0 +1,18 @@
+#!/bin/bash
+# Test double for Claude Code: session file + transcript like the real one.
+id=""; resumed=no
+if [ "$1" = "--resume" ]; then id="$2"; resumed=yes; fi
+[ "$1" = "--continue" ] && resumed=continue
+dir=$(pwd -P); enc=$(printf %s "$dir" | sed 's/[^a-zA-Z0-9]/-/g')
+proj="$HOME/.claude/projects/$enc"; mkdir -p "$proj" "$HOME/.claude/sessions"
+if [ -n "$id" ] && [ ! -f "$proj/$id.jsonl" ]; then echo "No conversation found with session ID: $id"; exit 1; fi
+[ -z "$id" ] && id=$(cat /proc/sys/kernel/random/uuid)
+t="$proj/$id.jsonl"; touch "$t"
+printf '{"sessionId":"%s","startedAt":%s,"cwd":"%s","kind":"interactive"}' "$id" "$(date +%s%3N)" "$dir" > "$HOME/.claude/sessions/$$.json"
+printf '\e[38;2;215;119;87m✻ FAKE CLAUDE\e[0m user=%s id=%s resumed=%s lines=%s truecolor=%s fgbg=%s\n> ' \
+  "$(whoami)" "$id" "$resumed" "$(wc -l < "$t")" "${CLAUDE_CODE_TMUX_TRUECOLOR:-}" "${COLORFGBG:-}"
+while IFS= read -r line; do
+  printf '{"type":"user","message":{"content":"%s"}}\n{"type":"assistant","message":{"content":"echo: %s"}}\n' "$line" "$line" >> "$t"
+  printf 'echo: %s\n> ' "$line"
+done
+rm -f "$HOME/.claude/sessions/$$.json"

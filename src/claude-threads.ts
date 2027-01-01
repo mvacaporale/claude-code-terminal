@@ -13,6 +13,8 @@ export interface ThreadRef {
   cwd: string;
   remote?: RemoteInfo | null;
   archive?: string;
+  /** Absent = claude. For codex, `session` is the Codex session id and `archive` its rollout file name. */
+  agent?: "claude" | "codex";
 }
 
 /** One named group = one ```claude-threads block. A note may hold several. */
@@ -46,7 +48,7 @@ export function transcriptPath(homeDir: string, cwd: string, sessionId: string):
  */
 export function resumeTarget(ref: ThreadRef, homeDir: string, exists: (p: string) => boolean): string | null {
   if (!ref.session) return null;
-  if (ref.remote) return ref.session;
+  if (ref.remote || ref.agent === "codex") return ref.session; // codex: rehydrated by name, resumed by id
   return exists(transcriptPath(homeDir, ref.cwd, ref.session)) ? ref.session : null;
 }
 

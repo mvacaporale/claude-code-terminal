@@ -4,7 +4,7 @@ import type { ClosedSessionEntry } from "./types";
  * named. Only user-named tabs are persisted, so these are dropped on save and
  * pruned from any legacy persisted/history entries on load. */
 export function isAutoSessionName(name: string): boolean {
-  return /^Session \d+$/.test(name);
+  return /^(Session|Codex) \d+$/.test(name);
 }
 
 /** How many recently closed tabs are kept for reopening. */
