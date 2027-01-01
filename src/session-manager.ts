@@ -731,7 +731,9 @@ export class TerminalSessionManager {
       // Remote sessions always launch (a remote tab that doesn't connect
       // is pointless); local launch stays behind the autoLaunchClaude toggle.
       if (session.remote) {
-        const cmd = buildRemoteLaunchCommand(session.remote, session.claudeSessionId, session.agent);
+        const cmd = buildRemoteLaunchCommand(
+          session.remote, session.claudeSessionId, session.agent, this.plugin.settings.remoteUseMosh,
+        );
         setTimeout(() => {
           session.ptyProcess?.write(cmd + "\r");
         }, 300);

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildCodexLaunchCommand, buildLocalLaunchCommand } from "../src/launch-command";
-import { buildRemoteLaunchCommand, makeTmuxName } from "../src/remote";
+import { buildRemoteLaunchCommand, makeTmuxName, remoteDir } from "../src/remote";
 
 const base = { initialInput: undefined, resume: false, fork: false, claudeSessionId: null, isFirstSession: false };
 
@@ -65,5 +65,32 @@ describe("remote launch per agent", () => {
   it("prefixes codex tmux names so tmux ls shows the agent", () => {
     expect(makeTmuxName("codex")).toMatch(/^obs-codex-[a-z0-9]+-[a-z0-9]+$/);
     expect(makeTmuxName()).toMatch(/^obs-[a-z0-9]+-[a-z0-9]+$/);
+  });
+});
+
+describe("remote working directory", () => {
+  it("expands a leading ~ on the remote instead of quoting it literally", () => {
+    expect(remoteDir("~/Lodestone")).toBe(`"$HOME"/'Lodestone'`);
+    expect(remoteDir("~")).toBe(`"$HOME"`);
+    expect(remoteDir("/root/Lodestone")).toBe(`'/root/Lodestone'`);
+  });
+  it("cds into the folder inside the pane too, so a bad path is visible", () => {
+    const cmd = buildRemoteLaunchCommand({ host: "miciato", path: "~/Lodestone", tmuxName: "obs-a-b" }, null, "codex");
+    expect(cmd).toContain("cd");
+    expect(cmd).toContain("Remote working directory not found");
+    expect(cmd).toContain("$HOME");
+  });
+});
+
+describe("mosh", () => {
+  const remote = { host: "miciato", path: "/root/Lodestone", tmuxName: "obs-a-b" };
+  it("uses mosh with sh -c and falls back to ssh when mosh is missing", () => {
+    const cmd = buildRemoteLaunchCommand(remote, null, "claude", true);
+    expect(cmd).toContain("command -v mosh");
+    expect(cmd).toContain("mosh 'miciato' -- sh -c");
+    expect(cmd).toContain("ssh -t 'miciato'");
+  });
+  it("stays plain ssh by default", () => {
+    expect(buildRemoteLaunchCommand(remote)).not.toContain("mosh");
   });
 });
