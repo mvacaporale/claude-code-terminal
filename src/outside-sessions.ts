@@ -19,6 +19,8 @@ export interface OutsideSession {
   /** ms since epoch, last write */
   updatedAt: number;
   cwd: string;
+  /** Codex: the session this one was forked from. */
+  forkOf?: string;
 }
 
 /** Look this far back. */
@@ -55,9 +57,27 @@ export function inFolder(cwd: string, folder: string): boolean {
 /** Parse the head of a Codex rollout. `names` maps ids to Codex thread names (session_index.jsonl). */
 export function parseCodexHead(file: string, head: string, updatedAt: number, names: Map<string, string>): OutsideSession | null {
   const lines = head.split("\n");
-  const meta = parseRolloutMeta(lines[0] ?? "");
-  const id = meta?.id ?? codexIdFromPath(file);
+  // The file name carries the session's own id. A fork's rollout also holds its parent's history,
+  // parent session_meta included, so don't trust the first line for the id.
+  const first = parseRolloutMeta(lines[0] ?? "");
+  const id = codexIdFromPath(file) ?? first?.id;
   if (!id) return null;
+  let meta = first?.id === id ? first : null;
+  let forkOf: string | undefined;
+  for (const line of lines) {
+    if (!line.includes('"session_meta"')) continue;
+    const m = parseRolloutMeta(line);
+    if (m?.id !== id) continue;
+    meta = m;
+    try {
+      const p = (JSON.parse(line) as { payload?: Record<string, unknown> }).payload ?? {};
+      const f = p.forked_from_id ?? p.forked_from ?? p.parent_id;
+      if (typeof f === "string" && f) forkOf = f.toLowerCase();
+    } catch { /* ignore */ }
+    break;
+  }
+  if (!forkOf && first && first.id !== id) forkOf = first.id;
+  meta = meta ?? first;
   let title = names.get(id) ?? "";
   if (!title) {
     for (const line of lines.slice(1)) {
@@ -69,7 +89,7 @@ export function parseCodexHead(file: string, head: string, updatedAt: number, na
       if (t.trim() && !isHarnessText(t)) { title = t; break; }
     }
   }
-  return { agent: "codex", id, title: oneLine(title) || "(no messages yet)", updatedAt, cwd: meta?.cwd ?? "" };
+  return { agent: "codex", id, title: oneLine(title) || "(no messages yet)", updatedAt, cwd: meta?.cwd ?? "", ...(forkOf ? { forkOf } : {}) };
 }
 
 /** Parse the head of a Claude transcript (~/.claude/projects/<dir>/<id>.jsonl). */

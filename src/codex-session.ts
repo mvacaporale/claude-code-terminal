@@ -132,7 +132,8 @@ export function makeLocalCodexProbe(shellPid: number, cwd: string, launchedAt: n
     for (const f of await recentRollouts(dir)) {
       try {
         const m = parseRolloutMeta(await firstLine(f));
-        if (m) metas.push(m);
+        // The file name is the session's own id (a fork's first line can be its parent's).
+        if (m) metas.push({ ...m, id: codexIdFromPath(f) ?? m.id });
       } catch { /* unreadable */ }
     }
     return pickCodexSession(metas, cwd, launchedAt, claimed());

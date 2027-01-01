@@ -53,10 +53,10 @@ export class OutsideSessionModal extends SuggestModal<OutsideChoice> {
   }
 
   renderSuggestion(s: OutsideChoice, el: HTMLElement) {
-    el.createDiv({ text: s.title });
+    el.createDiv({ text: s.forkOf ? `${s.title} (fork)` : s.title });
     el.createEl("small", {
       cls: "claude-outside-session-meta",
-      text: `${s.agent === "codex" ? "Codex" : "Claude"} · ${s.host ?? "this computer"} · ${ago(s.updatedAt, Date.now())} · ${s.id.slice(0, 8)}`,
+      text: `${s.agent === "codex" ? "Codex" : "Claude"} · ${s.host ?? "this computer"} · ${ago(s.updatedAt, Date.now())} · ${s.id.slice(0, 8)}${s.forkOf ? ` · fork of ${s.forkOf.slice(0, 8)}` : ""}`,
     });
   }
 
