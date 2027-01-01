@@ -175,7 +175,7 @@ export const DEFAULT_SETTINGS: ClaudeTerminalSettings = {
   persistedSessions: [],
   remoteHost: "",
   remoteVaultPath: "",
-  remoteUseMosh: false,
+  remoteUseMosh: true,
   feedbackRepo: "",
   feedbackToken: "",
   agentToken: "",

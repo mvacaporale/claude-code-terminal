@@ -138,7 +138,7 @@ Open Settings > Claude Obsidian Plugin:
 | Font size | Terminal font size | 13px |
 | Remote host | SSH destination for remote sessions | Empty (disabled) |
 | Remote working directory | Directory Claude and Codex run in on the remote (`~/` works) | Empty |
-| Connect with mosh | Use mosh instead of ssh for new remote tabs | Off |
+| Connect with mosh | Use mosh instead of ssh for new remote tabs (ssh if mosh is missing) | On |
 | Feedback repo | `owner/name` of the private repo feedback is filed into | Empty (feedback off) |
 | Feedback GitHub token | Fine-grained token for that repo only | Empty (feedback off) |
 
@@ -158,7 +158,7 @@ You can run Claude Code on a remote machine (e.g. an always-on server holding a 
 - To actually stop one, right-click the tab and choose **Kill remote session**.
 - If the remote machine rebooted, reopening recreates the session with `claude --resume`, continuing the same conversation.
 
-**Typing lag:** with plain ssh every keystroke makes a round trip before it appears. Turn on *Connect with mosh* to echo typing locally; new remote tabs then connect with `mosh` (and reconnect by themselves after sleep or a network change). It needs `mosh` on this Mac (`brew install mosh`) and on the remote, with UDP 60000–61000 reachable (fine over Tailscale); without a local `mosh` the tab falls back to ssh. Scrollback then lives in tmux (Ctrl-b [) rather than in the tab.
+**Typing lag:** with plain ssh every keystroke makes a round trip before it appears. *Connect with mosh* (on by default) echoes typing locally: new remote tabs connect with `mosh` (and reconnect by themselves after sleep or a network change). It needs `mosh` on this Mac (`brew install mosh`) and on the remote, with UDP 60000–61000 reachable (fine over Tailscale); without a local `mosh` the tab falls back to ssh. Scrollback then lives in tmux (Ctrl-b [) rather than in the tab.
 
 ## Codex tabs
 
