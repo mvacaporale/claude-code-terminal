@@ -162,7 +162,7 @@ export class ClaudeTerminalSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Remote working directory")
-      .setDesc("Absolute path on the remote where Claude runs — e.g. a synced copy of this vault.")
+      .setDesc("Path on the remote where Claude and Codex run, e.g. a synced copy of this vault (~/ works).")
       .addText((text) =>
         text.setPlaceholder("/path/to/vault-on-remote")
           .setValue(this.plugin.settings.remoteVaultPath)
@@ -170,6 +170,16 @@ export class ClaudeTerminalSettingTab extends PluginSettingTab {
             this.plugin.settings.remoteVaultPath = value.trim();
             await this.plugin.saveSettings();
           })
+      );
+
+    new Setting(containerEl)
+      .setName("Connect with mosh")
+      .setDesc("Use mosh instead of ssh for new remote tabs: typing shows up instantly and the tab survives sleep and network changes. Needs mosh on this Mac (brew install mosh) and on the remote; falls back to ssh without it. Scrollback then lives in tmux (Ctrl-b [) rather than the tab.")
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.remoteUseMosh).onChange(async (value) => {
+          this.plugin.settings.remoteUseMosh = value;
+          await this.plugin.saveSettings();
+        })
       );
 
     new Setting(containerEl)

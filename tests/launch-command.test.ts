@@ -81,3 +81,16 @@ describe("remote working directory", () => {
     expect(cmd).toContain("$HOME");
   });
 });
+
+describe("mosh", () => {
+  const remote = { host: "miciato", path: "/root/Lodestone", tmuxName: "obs-a-b" };
+  it("uses mosh with sh -c and falls back to ssh when mosh is missing", () => {
+    const cmd = buildRemoteLaunchCommand(remote, null, "claude", true);
+    expect(cmd).toContain("command -v mosh");
+    expect(cmd).toContain("mosh 'miciato' -- sh -c");
+    expect(cmd).toContain("ssh -t 'miciato'");
+  });
+  it("stays plain ssh by default", () => {
+    expect(buildRemoteLaunchCommand(remote)).not.toContain("mosh");
+  });
+});

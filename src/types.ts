@@ -140,6 +140,8 @@ export interface ClaudeTerminalSettings {
   persistedSessions: PersistedSession[];
   remoteHost: string;
   remoteVaultPath: string;
+  /** Connect remote tabs with mosh (local echo, survives sleep) instead of ssh; ssh when mosh is missing. */
+  remoteUseMosh: boolean;
   /** "owner/name" of the repo that in-UI feedback is filed into as issues (a private repo, since this one is public). */
   feedbackRepo: string;
   /** Fine-grained GitHub token with Issues + Contents write on feedbackRepo only. Empty = feedback off. */
@@ -173,6 +175,7 @@ export const DEFAULT_SETTINGS: ClaudeTerminalSettings = {
   persistedSessions: [],
   remoteHost: "",
   remoteVaultPath: "",
+  remoteUseMosh: false,
   feedbackRepo: "",
   feedbackToken: "",
   agentToken: "",

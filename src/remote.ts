@@ -47,6 +47,7 @@ export function buildRemoteLaunchCommand(
   remote: RemoteInfo,
   claudeSessionId?: string | null,
   agent: "claude" | "codex" = "claude",
+  useMosh = false,
 ): string {
   const safeId = claudeSessionId && /^[0-9a-fA-F-]+$/.test(claudeSessionId) ? claudeSessionId : null;
   // Codex: a new tmux session starts `codex`; after a reboot the session is gone and
@@ -60,7 +61,14 @@ export function buildRemoteLaunchCommand(
     `tmux new-session -A -s ${remote.tmuxName} ` +
     `-c ${dir} ` +
     `${shellQuote(inPane)}`;
-  return `clear && ssh -t ${shellQuote(remote.host)} ${shellQuote(remoteCmd)}`;
+  const ssh = `ssh -t ${shellQuote(remote.host)} ${shellQuote(remoteCmd)}`;
+  if (!useMosh) return `clear && ${ssh}`;
+  // mosh echoes typing locally (no round trip per key) and survives sleep and
+  // network changes. mosh-server execs the command without a shell, hence sh -c.
+  // Falls back to ssh when mosh isn't installed here.
+  const mosh = `mosh ${shellQuote(remote.host)} -- sh -c ${shellQuote(remoteCmd)}`;
+  return `clear && if command -v mosh >/dev/null 2>&1; then ${mosh}; ` +
+    `else echo "mosh not found, using ssh (brew install mosh)"; ${ssh}; fi`;
 }
 
 /** Marks the boundary between PID-based output and the fallback dump. */
