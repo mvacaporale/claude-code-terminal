@@ -8,6 +8,10 @@ import type ClaudeTerminalPlugin from "./main";
 export class ClaudeTerminalView extends ItemView {
   private plugin: ClaudeTerminalPlugin;
   private manager: TerminalSessionManager | null = null;
+
+  openOutsideSession() {
+    this.manager?.openOutsideSession();
+  }
   private initTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(leaf: WorkspaceLeaf, plugin: ClaudeTerminalPlugin) {

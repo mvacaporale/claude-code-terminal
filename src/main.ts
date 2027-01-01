@@ -89,6 +89,17 @@ export default class ClaudeTerminalPlugin extends Plugin {
     });
 
     this.addCommand({
+      id: "open-outside-session",
+      name: "Open a session started elsewhere",
+      callback: () => {
+        const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_CLAUDE_TERMINAL)[0]?.view as ClaudeTerminalView | undefined;
+        if (this.floating.isVisible && this.floating.manager) this.floating.manager.openOutsideSession();
+        else if (view) view.openOutsideSession();
+        else new Notice("Open the Claude terminal first.");
+      },
+    });
+
+    this.addCommand({
       id: "new-terminal-session",
       name: "New terminal session",
       callback: () => {
