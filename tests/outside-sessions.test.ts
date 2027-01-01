@@ -14,6 +14,22 @@ describe("outside sessions", () => {
     expect(s).toEqual({ agent: "codex", id: CID, title: "Plan the garden for spring", updatedAt: 5, cwd: "/v" });
   });
 
+  it("lists a fork under its own id (from the file name), marked as a fork, beside its parent", () => {
+    const FORK = "01a2d1ed-2bc4-70f2-ac59-35d269d83995", PARENT = "01a2cc89-fdaa-7071-a0fd-1839e8f7cc7f";
+    const dir = "/h/.codex/sessions/2027/01/01/";
+    // Fork file that starts with the parent's history (parent session_meta first).
+    const forkHead = rollout("/v", PARENT) + "\n" + JSON.stringify({ type: "session_meta", payload: { id: FORK, cwd: "/v", timestamp: "2027-01-01T11:00:00Z" } });
+    const fork = parseCodexHead(`${dir}rollout-2027-01-01T11-00-00-${FORK}.jsonl`, forkHead, 9, new Map());
+    expect(fork).toMatchObject({ id: FORK, forkOf: PARENT, cwd: "/v" });
+    // Fork whose own meta comes first and names its parent.
+    const own = JSON.stringify({ type: "session_meta", payload: { id: FORK, cwd: "/v", forked_from_id: PARENT } }) + "\n" + rollout("/v", PARENT);
+    expect(parseCodexHead(`${dir}rollout-x-${FORK}.jsonl`, own, 9, new Map())).toMatchObject({ id: FORK, forkOf: PARENT });
+    const parent = parseCodexHead(`${dir}rollout-y-${PARENT}.jsonl`, rollout("/v", PARENT), 5, new Map());
+    expect(parent?.forkOf).toBeUndefined();
+    expect(finishList([fork!, parent!], "/v", new Set([PARENT])).map((s) => s.id)).toEqual([FORK]);
+    expect(finishList([fork!, parent!], "/v", new Set()).map((s) => s.id)).toEqual([FORK, PARENT]);
+  });
+
   it("prefers the Codex thread name, latest entry wins", () => {
     const names = parseCodexNames([
       JSON.stringify({ id: CID, thread_name: "Old" }), "garbage",
