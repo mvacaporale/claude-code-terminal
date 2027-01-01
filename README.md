@@ -127,7 +127,7 @@ Fork a tab to continue its conversation in a new tab, leaving the original as it
 
 ## Side by side
 
-Show two tabs at once: click the columns button in the tab bar (pairs the current tab with its neighbour), or right-click any tab and choose **Open side by side**. Click into either pane to make it the active tab; picking a tab outside the pair swaps it into the active side. Click the button again, or right-click a paired tab and choose **Close side by side**, to go back to one tab.
+Show two tabs at once, Claude or Codex in either pane: choose **⋯ → Side by side** (or the columns button with all buttons shown; pairs the current tab with its neighbour), or right-click any tab and choose **Open side by side**. Click into either pane to make it the active tab; picking a tab outside the pair swaps it into the active side. Click the button again, or right-click a paired tab and choose **Close side by side**, to go back to one tab.
 
 ## Resuming tabs
 
