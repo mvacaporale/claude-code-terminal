@@ -25,6 +25,7 @@ import { renderThreadBlock, ThreadReadModal } from "./thread-block-view";
 import { FeedbackModal } from "./feedback-modal";
 import { fileFeedbackIssue, isFeedbackConfigured } from "./feedback-github";
 import { selfUpdate } from "./self-update";
+import { closeAllPtys } from "./pty-registry";
 import * as crypto from "crypto";
 import { FEEDBACK_ACTION, NEW_TAB_ACTION, installSkill, parseFeedback, parseNewTab, writeLinkReceipt } from "./agent-links";
 
@@ -40,6 +41,9 @@ export default class ClaudeTerminalPlugin extends Plugin {
 
     this.registerView(VIEW_TYPE_CLAUDE_TERMINAL, (leaf) => new ClaudeTerminalView(leaf, this));
     this.registerView(VIEW_TYPE_REVIEW_CONSOLE, (leaf) => new ReviewConsoleView(leaf, this));
+    // "Reload app" reuses the renderer process without unloading plugins, so
+    // close our ptys before the page goes away or their fds leak (pty-registry.ts).
+    this.registerDomEvent(window, "beforeunload", () => closeAllPtys());
 
     this.addRibbonIcon("terminal", "Toggle claude terminal", () => {
       this.floating.toggle();
@@ -169,6 +173,7 @@ export default class ClaudeTerminalPlugin extends Plugin {
 
   onunload() {
     this.floating.destroy();
+    closeAllPtys();
   }
 
   // ---- Settings ----
