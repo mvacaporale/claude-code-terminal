@@ -32,8 +32,10 @@ export function buildLocalLaunchCommand(opts: {
  * ids were tracked) falls back to `codex resume --last`, the newest
  * conversation started in this folder.
  */
-export function buildCodexLaunchCommand(resume: boolean, codexSessionId?: string | null): string {
+export function buildCodexLaunchCommand(resume: boolean, codexSessionId?: string | null, fork = false): string {
   const safe = codexSessionId && /^[0-9a-fA-F-]+$/.test(codexSessionId) ? codexSessionId : null;
+  // `codex fork <id>` copies the conversation into a new session id; the original is left as it was.
+  if (safe && fork) return `clear && codex fork ${safe}`;
   if (safe) return `clear && codex resume ${safe}`;
   return resume ? "clear && codex resume --last" : "clear && codex";
 }

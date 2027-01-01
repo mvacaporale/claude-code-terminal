@@ -6,6 +6,7 @@ if [ "$1" = "--resume" ]; then id="$2"; resumed=yes; fi
 dir=$(pwd -P); enc=$(printf %s "$dir" | sed 's/[^a-zA-Z0-9]/-/g')
 proj="$HOME/.claude/projects/$enc"; mkdir -p "$proj" "$HOME/.claude/sessions"
 if [ -n "$id" ] && [ ! -f "$proj/$id.jsonl" ]; then echo "No conversation found with session ID: $id"; exit 1; fi
+if [ "$3" = "--fork-session" ]; then nid=$(cat /proc/sys/kernel/random/uuid); cp "$proj/$id.jsonl" "$proj/$nid.jsonl"; id=$nid; resumed=fork; fi
 [ -z "$id" ] && id=$(cat /proc/sys/kernel/random/uuid)
 t="$proj/$id.jsonl"; touch "$t"
 printf '{"sessionId":"%s","startedAt":%s,"cwd":"%s","kind":"interactive"}' "$id" "$(date +%s%3N)" "$dir" > "$HOME/.claude/sessions/$$.json"

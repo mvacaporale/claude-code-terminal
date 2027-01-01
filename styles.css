@@ -553,6 +553,32 @@
   height: 13px;
 }
 
+/* "On hover" layout: only + shows until the pointer is over the tab bar */
+.claude-terminal-tab-actions.is-hover .claude-terminal-tab-action:not([aria-label="New session"]) {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.claude-terminal-tab-bar:hover .claude-terminal-tab-actions.is-hover .claude-terminal-tab-action,
+.claude-terminal-tab-actions.is-hover:focus-within .claude-terminal-tab-action,
+.claude-terminal-tab-actions.is-hover .claude-terminal-tab-action.is-active {
+  opacity: 1;
+}
+
+/* Compact layout: a small dot on ⋯ while highlighting is on */
+.claude-terminal-tab-action.has-dot {
+  position: relative;
+}
+.claude-terminal-tab-action.has-dot::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--interactive-accent);
+}
+
 /* Highlighter toggle states */
 
 .claude-terminal-highlight-toggle {

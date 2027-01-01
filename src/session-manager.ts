@@ -79,7 +79,7 @@ export class TerminalSessionManager {
       onReorder: (fromId, toId, before) => this.reorderSession(fromId, toId, before),
       onNewSession: (name, resume, claudeSessionId, remote, agent) =>
         this.createSession(name, resume, false, claudeSessionId, remote, undefined, false, agent),
-      onForkSession: () => this.forkActiveSession(),
+      onForkSession: (id) => this.forkSession(id),
       onSendFeedback: () => this.plugin.openFeedbackModal(),
       onKillRemote: (id) => this.killRemoteSession(id),
       onMoveSession: (id) => void this.moveSession(id),
@@ -99,6 +99,7 @@ export class TerminalSessionManager {
       isInSplit: (id) => inSplit(this.split, id),
       getSettings: () => this.plugin.settings,
       saveSettings: () => this.plugin.saveSettings(),
+      refreshAllTabBars: () => this.plugin.refreshAllTabBars(),
     });
 
     // Pre-cache node-pty module
@@ -116,22 +117,26 @@ export class TerminalSessionManager {
   // ---- Session lifecycle ----
 
   /**
-   * Fork the active session into a new parallel tab via
-   * `claude --resume <id> --fork-session`. Local sessions only, and only once
-   * the session's Claude id has been detected (needed as the fork source).
+   * Fork a tab (the active one by default) into a new tab beside it: `claude --resume <id>
+   * --fork-session` or `codex fork <id>`, on the same machine as the original. The original's
+   * conversation is left as it was. Needs the tab's conversation id (found after the first message).
    */
+  forkSession(id?: string) {
+    const src = this.sessions.get(id ?? this.activeSessionId ?? "");
+    if (!src) return;
+    if (!src.claudeSessionId) {
+      new Notice(src.agent === "codex"
+        ? "Nothing to fork yet: send Codex a message first."
+        : "No conversation to fork yet: wait for Claude to start.");
+      return;
+    }
+    const remote = src.remote ? { host: src.remote.host, path: src.remote.path, tmuxName: makeTmuxName(src.agent) } : undefined;
+    this.createSession(`${src.name} (fork)`, true, false, src.claudeSessionId, remote, undefined, true, src.agent);
+  }
+
+  /** Kept for callers that fork the active tab. */
   forkActiveSession() {
-    const active = this.activeSessionId ? this.sessions.get(this.activeSessionId) : null;
-    if (!active) return;
-    if (active.remote) {
-      new Notice("Forking is only supported for local sessions.");
-      return;
-    }
-    if (!active.claudeSessionId) {
-      new Notice("No Claude session to fork yet — wait for Claude to start.");
-      return;
-    }
-    this.createSession(`${active.name} (fork)`, true, false, active.claudeSessionId, undefined, undefined, true);
+    this.forkSession();
   }
 
   /** Whether new tabs go to the remote host by default (setting on and a host configured). */
@@ -778,7 +783,7 @@ export class TerminalSessionManager {
       if (session.remote) {
         const cmd = buildRemoteLaunchCommand(
           session.remote, session.claudeSessionId, session.agent, this.plugin.settings.remoteUseMosh,
-          document.body.classList.contains("theme-dark"),
+          document.body.classList.contains("theme-dark"), fork,
         );
         setTimeout(() => {
           session.ptyProcess?.write(cmd + "\r");
@@ -791,7 +796,7 @@ export class TerminalSessionManager {
         else this.detectCodexSessionId(session);
       } else if (session.agent === "codex") {
         // Codex tabs always launch codex (that's the point of the tab), regardless of autoLaunchClaude.
-        const cmd = buildCodexLaunchCommand(resume, session.claudeSessionId);
+        const cmd = buildCodexLaunchCommand(resume, session.claudeSessionId, fork);
         setTimeout(() => {
           session.ptyProcess?.write(cmd + "\r");
         }, 300);

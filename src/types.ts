@@ -144,6 +144,8 @@ export interface ClaudeTerminalSettings {
   remoteVaultPath: string;
   /** The + button (and new windows) open tabs on the remote host; local ones stay in its right-click menu. */
   newTabsRemote: boolean;
+  /** Tab bar buttons: "compact" (+ and a ⋯ menu), "hover" (all, shown on hover) or "all". */
+  tabBarButtons: "compact" | "hover" | "all";
   /** Connect remote tabs with mosh (local echo, survives sleep) instead of ssh; ssh when mosh is missing. */
   remoteUseMosh: boolean;
   /** "owner/name" of the repo that in-UI feedback is filed into as issues (a private repo, since this one is public). */
@@ -181,6 +183,7 @@ export const DEFAULT_SETTINGS: ClaudeTerminalSettings = {
   remoteVaultPath: "",
   remoteUseMosh: true,
   newTabsRemote: true,
+  tabBarButtons: "compact",
   feedbackRepo: "",
   feedbackToken: "",
   agentToken: "",

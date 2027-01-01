@@ -1,4 +1,4 @@
-import { Menu, Notice, setIcon } from "obsidian";
+import { Menu, Notice, addIcon, setIcon } from "obsidian";
 import type { AgentKind, ClaudeTerminalSettings, ClosedSessionEntry, RemoteInfo, SessionHistoryEntry, TerminalSession } from "./types";
 import { formatClosedAgo, removeClosedSession } from "./session-history";
 
@@ -14,7 +14,7 @@ export interface TabBarHost {
   /** `remote: true` requests a fresh remote session; a RemoteInfo reattaches an existing one. */
   onNewSession(name?: string, resume?: boolean, claudeSessionId?: string, remote?: RemoteInfo | boolean, agent?: AgentKind): void;
   /** Fork the active session into a new parallel tab. */
-  onForkSession(): void;
+  onForkSession(id?: string): void;
   /** Open the in-UI feedback modal. */
   onSendFeedback(): void;
   onKillRemote(id: string): void;
@@ -33,9 +33,26 @@ export interface TabBarHost {
   isInSplit(id: string): boolean;
   getSettings(): ClaudeTerminalSettings;
   saveSettings(): Promise<void>;
+  refreshAllTabBars?(): void;
 }
 
 /** Renders the session tab bar: tabs (switch/rename/close/reorder), action buttons, and the history dropdown. */
+/** Round speech bubble, the same feedback icon as the miciato app. */
+export const FEEDBACK_ICON = "claude-feedback-bubble";
+let feedbackIconAdded = false;
+function ensureFeedbackIcon() {
+  if (feedbackIconAdded) return;
+  feedbackIconAdded = true;
+  addIcon(FEEDBACK_ICON, '<path d="M87.5 50a33.3 33.3 0 0 1-48.3 29.6L16.7 83.3l4.2-19.1A33.3 33.3 0 1 1 87.5 50z" fill="none" stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>');
+}
+
+export type TabBarButtons = "compact" | "hover" | "all";
+export const TAB_BAR_LAYOUTS: { id: TabBarButtons; label: string }[] = [
+  { id: "compact", label: "Buttons: + and a ⋯ menu" },
+  { id: "hover", label: "Buttons: all, shown on hover" },
+  { id: "all", label: "Buttons: all, always shown" },
+];
+
 export class TerminalTabBar {
   private tabBar: HTMLElement;
   private host: TabBarHost;
@@ -48,6 +65,7 @@ export class TerminalTabBar {
   constructor(tabBar: HTMLElement, host: TabBarHost) {
     this.tabBar = tabBar;
     this.host = host;
+    ensureFeedbackIcon();
   }
 
   render() {
@@ -168,6 +186,14 @@ export class TerminalTabBar {
               .onClick(() => this.host.onSplit(session.id))
           );
         }
+        if (session.claudeSessionId) {
+          items++;
+          menu.addItem((item) =>
+            item.setTitle("Fork into a new tab")
+              .setIcon("git-fork")
+              .onClick(() => this.host.onForkSession(session.id))
+          );
+        }
         {
           items++;
           const host = this.host.getSettings().remoteHost.trim() || "remote";
@@ -205,50 +231,48 @@ export class TerminalTabBar {
       }
     });
 
-    // Action buttons wrapper (stays visible even when tabs overflow)
-    const actionsWrapper = this.tabBar.createDiv({ cls: "claude-terminal-tab-actions" });
-
-    // Highlighter toggle button
-    const highlightOn = this.host.getSettings().highlightingEnabled;
-    const highlightBtn = actionsWrapper.createDiv({
-      cls: `claude-terminal-tab-action claude-terminal-highlight-toggle ${highlightOn ? "is-active" : "is-disabled"}`,
-      attr: { "aria-label": highlightOn ? "Highlighting: on" : "Highlighting: off" },
-    });
-    setIcon(highlightBtn, "highlighter");
-    highlightBtn.title = highlightOn ? "Highlighting: on (click to disable)" : "Highlighting: off (click to enable)";
-    highlightBtn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      await this.host.onToggleHighlight();
-      this.render();
-    });
-
-    // Side-by-side toggle: pairs the active tab with its neighbour (right-click a tab to pick one)
+    // Action buttons (stay visible even when tabs overflow). How many show is a setting with an
+    // in-menu switcher: "compact" = + and a ⋯ menu, "hover" = all, revealed on hover, "all" = the full row.
+    const layout = this.host.getSettings().tabBarButtons ?? "compact";
+    const actionsWrapper = this.tabBar.createDiv({ cls: `claude-terminal-tab-actions is-${layout}` });
     const ids = Array.from(sessions.keys());
     const splitOn = activeSessionId !== null && this.host.isInSplit(activeSessionId);
-    if (splitOn || ids.length > 1) {
-      const splitBtn = actionsWrapper.createDiv({
-        cls: `claude-terminal-tab-action${splitOn ? " is-active" : ""}`,
-        attr: { "aria-label": splitOn ? "Close side by side" : "Side by side" },
-      });
-      setIcon(splitBtn, "columns-2");
-      splitBtn.title = splitOn ? "Close side by side" : "Side by side (right-click a tab to choose which)";
-      splitBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (splitOn) return this.host.onUnsplit();
-        const i = activeSessionId ? ids.indexOf(activeSessionId) : -1;
-        const other = ids[i > 0 ? i - 1 : i + 1];
-        if (other) this.host.onSplit(other);
-      });
+    const canSplit = splitOn || ids.length > 1;
+    const toggleSplit = () => {
+      if (splitOn) return this.host.onUnsplit();
+      const i = activeSessionId ? ids.indexOf(activeSessionId) : -1;
+      const other = ids[i > 0 ? i - 1 : i + 1];
+      if (other) this.host.onSplit(other);
+    };
+    const activeSession = activeSessionId ? sessions.get(activeSessionId) : null;
+    const canFork = !!activeSession?.claudeSessionId;
+    const highlightOn = this.host.getSettings().highlightingEnabled;
+    const toggleHighlight = async () => { await this.host.onToggleHighlight(); this.render(); };
+    const hostSettings = this.host.getSettings();
+    const hasHistory = hostSettings.sessionHistory.length > 0 || (hostSettings.recentlyClosed?.length ?? 0) > 0;
+    const button = (icon: string, label: string, onClick: (e: MouseEvent, el: HTMLElement) => void, extra = "") => {
+      const el = actionsWrapper.createDiv({ cls: `claude-terminal-tab-action ${extra}`.trim(), attr: { "aria-label": label } });
+      setIcon(el, icon);
+      el.title = label;
+      el.addEventListener("click", (e) => { e.stopPropagation(); onClick(e, el); });
+      return el;
+    };
+
+    if (layout !== "compact") {
+      const hl = button("highlighter", highlightOn ? "Highlighting: on (click to disable)" : "Highlighting: off (click to enable)",
+        () => void toggleHighlight(), `claude-terminal-highlight-toggle ${highlightOn ? "is-active" : "is-disabled"}`);
+      hl.setAttr("aria-label", highlightOn ? "Highlighting: on" : "Highlighting: off");
+      if (canSplit) {
+        const sp = button("columns-2", splitOn ? "Close side by side" : "Side by side (right-click a tab to choose which)", toggleSplit, splitOn ? "is-active" : "");
+        sp.setAttr("aria-label", splitOn ? "Close side by side" : "Side by side");
+      }
     }
 
     // New tab button: click = Claude, shift+click = Codex (both on the remote host by default), right-click = menu
-    const newBtn = actionsWrapper.createDiv({ cls: "claude-terminal-tab-action", attr: { "aria-label": "New session" } });
-    setIcon(newBtn, "plus");
-    const settingsNow = this.host.getSettings();
-    const defaultWhere = settingsNow.newTabsRemote && settingsNow.remoteHost.trim() && settingsNow.remoteVaultPath.trim()
-      ? ` on ${settingsNow.remoteHost.trim()}` : "";
+    const newBtn = button("plus", "New session", (e) => this.host.onNewDefaultSession(e.shiftKey ? "codex" : "claude"));
+    const defaultWhere = hostSettings.newTabsRemote && hostSettings.remoteHost.trim() && hostSettings.remoteVaultPath.trim()
+      ? ` on ${hostSettings.remoteHost.trim()}` : "";
     newBtn.title = `New Claude session${defaultWhere} (shift+click: Codex, right-click: choose)`;
-    newBtn.addEventListener("click", (e) => this.host.onNewDefaultSession(e.shiftKey ? "codex" : "claude"));
     newBtn.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const remoteHost = this.host.getSettings().remoteHost.trim();
@@ -285,44 +309,41 @@ export class TerminalTabBar {
       menu.showAtMouseEvent(e);
     });
 
-    // Fork button: branch the active session into a new parallel tab.
-    // Disabled until a local session has a detected Claude id to fork from.
-    const activeId = this.host.getActiveSessionId();
-    const activeSession = activeId ? this.host.getSessions().get(activeId) : null;
-    const canFork = !!activeSession && !!activeSession.claudeSessionId && !activeSession.remote;
-    const forkBtn = actionsWrapper.createDiv({
-      cls: `claude-terminal-tab-action ${canFork ? "" : "is-disabled"}`,
-      attr: { "aria-label": "Fork session" },
-    });
-    setIcon(forkBtn, "git-fork");
-    forkBtn.title = canFork
-      ? "Fork this session into a new tab"
-      : "Fork unavailable (start Claude in a local session first)";
-    forkBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (canFork) this.host.onForkSession();
-    });
-
-    // History button
-    const hostSettings = this.host.getSettings();
-    if (hostSettings.sessionHistory.length > 0 || (hostSettings.recentlyClosed?.length ?? 0) > 0) {
-      const historyBtn = actionsWrapper.createDiv({ cls: "claude-terminal-tab-action", attr: { "aria-label": "Recent sessions" } });
-      setIcon(historyBtn, "clock");
-      historyBtn.title = "Open recent session";
-      historyBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        this.showHistoryMenu(historyBtn);
+    if (layout !== "compact") {
+      const fk = button("git-fork", canFork ? "Fork this session into a new tab" : "Fork unavailable (send a first message first)",
+        () => { if (canFork) this.host.onForkSession(); }, canFork ? "" : "is-disabled");
+      fk.setAttr("aria-label", "Fork session");
+      if (hasHistory) button("clock", "Open recent session", (_e, el) => this.showHistoryMenu(el)).setAttr("aria-label", "Recent sessions");
+      button(FEEDBACK_ICON, "Send feedback", () => this.host.onSendFeedback());
+    } else {
+      // Compact: everything else lives in one menu; a dot shows highlighting is on.
+      const more = button("more-horizontal", "More", (e, el) => {
+        const menu = new Menu();
+        menu.addItem((i) => i.setTitle(highlightOn ? "Highlighting on" : "Highlighting off").setIcon("highlighter")
+          .setChecked(highlightOn).onClick(() => void toggleHighlight()));
+        if (canSplit) menu.addItem((i) => i.setTitle(splitOn ? "Close side by side" : "Side by side").setIcon("columns-2").onClick(toggleSplit));
+        menu.addItem((i) => i.setTitle("Fork this session").setIcon("git-fork").setDisabled(!canFork).onClick(() => this.host.onForkSession()));
+        if (hasHistory) menu.addItem((i) => i.setTitle("Recent sessions…").setIcon("clock").onClick(() => this.showHistoryMenu(el)));
+        menu.addItem((i) => i.setTitle("Open a session started elsewhere…").setIcon("import").onClick(() => this.host.onOpenOutsideSession()));
+        menu.addItem((i) => i.setTitle("Send feedback").setIcon(FEEDBACK_ICON).onClick(() => this.host.onSendFeedback()));
+        menu.addSeparator();
+        this.addLayoutItems(menu);
+        const r = el.getBoundingClientRect();
+        menu.showAtPosition({ x: r.left, y: r.bottom + 4 });
+        void e;
+      }, highlightOn ? "has-dot" : "");
+      more.setAttr("aria-label", "More actions");
+    }
+    if (layout !== "compact") {
+      // Right-click any button to switch the layout.
+      actionsWrapper.addEventListener("contextmenu", (e) => {
+        if ((e.target as HTMLElement).closest('[aria-label="New session"]')) return;
+        e.preventDefault();
+        const menu = new Menu();
+        this.addLayoutItems(menu);
+        menu.showAtMouseEvent(e);
       });
     }
-
-    // Feedback button: open the in-UI feedback modal (files a GitHub issue).
-    const feedbackBtn = actionsWrapper.createDiv({ cls: "claude-terminal-tab-action", attr: { "aria-label": "Send feedback" } });
-    setIcon(feedbackBtn, "message-square-plus");
-    feedbackBtn.title = "Send feedback";
-    feedbackBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.host.onSendFeedback();
-    });
 
     // Restore scroll position, then make sure the active tab is visible
     if (savedScrollLeft > 0) {
@@ -365,6 +386,18 @@ export class TerminalTabBar {
     nameSpan.replaceWith(input);
     input.focus();
     input.select();
+  }
+
+  private addLayoutItems(menu: Menu) {
+    const cur = this.host.getSettings().tabBarButtons ?? "compact";
+    for (const l of TAB_BAR_LAYOUTS) {
+      menu.addItem((i) => i.setTitle(l.label).setChecked(cur === l.id).onClick(async () => {
+        this.host.getSettings().tabBarButtons = l.id;
+        await this.host.saveSettings();
+        this.host.refreshAllTabBars?.();
+        this.render();
+      }));
+    }
   }
 
   private showHistoryMenu(anchor: HTMLElement) {

@@ -194,6 +194,19 @@ export class ClaudeTerminalSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Tab bar buttons")
+      .setDesc("How many buttons the tab bar shows. Also switchable from the tab bar itself: the ⋯ menu, or right-click a button.")
+      .addDropdown((d) => {
+        d.addOption("compact", "+ and a ⋯ menu").addOption("hover", "All, shown on hover").addOption("all", "All, always shown")
+          .setValue(this.plugin.settings.tabBarButtons ?? "compact")
+          .onChange(async (v) => {
+            this.plugin.settings.tabBarButtons = v as "compact" | "hover" | "all";
+            await this.plugin.saveSettings();
+            this.plugin.refreshAllTabBars();
+          });
+      });
+
+    new Setting(containerEl)
       .setName("Clear session history")
       .setDesc(`${this.plugin.settings.sessionHistory.length} saved session names`)
       .addButton((btn) =>
