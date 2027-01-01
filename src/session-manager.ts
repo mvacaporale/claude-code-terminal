@@ -19,6 +19,7 @@ import type { ThreadRef } from "./claude-threads";
 import { debugLog } from "./debug";
 import { buildRemoteLaunchCommand, killRemoteTmuxSession, makeTmuxName, probeRemoteSessionId } from "./remote";
 import { cleanCopyText, normalizeCssColor, openExternalLink } from "./text-utils";
+import { closePty, trackPty } from "./pty-registry";
 import { buildCodexLaunchCommand, buildLocalLaunchCommand } from "./launch-command";
 import { cleanPtyEnv } from "./pty-env";
 import { pastedImagePath, pickPastedImage } from "./image-paste";
@@ -663,7 +664,8 @@ export class TerminalSessionManager {
     if (session.reanchorTimer) clearTimeout(session.reanchorTimer);
     if (session.idRefreshTimer) clearInterval(session.idRefreshTimer);
     if (session.ptyProcess) {
-      session.ptyProcess.kill();
+      closePty(session.ptyProcess);
+      session.ptyProcess = null;
     }
     session.terminal.dispose();
     this.highlighter.hidePopup(session);
@@ -715,6 +717,7 @@ export class TerminalSessionManager {
           [RECEIPT_ENV]: this.plugin.agentReceiptPath(),
         },
       });
+      trackPty(session.ptyProcess!);
 
       session.ptyProcess!.onData((data: string) => {
         session.terminal?.write(data);
