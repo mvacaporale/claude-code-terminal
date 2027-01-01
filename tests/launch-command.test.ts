@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { buildLocalLaunchCommand } from "../src/launch-command";
+import { buildCodexLaunchCommand, buildLocalLaunchCommand } from "../src/launch-command";
+import { buildRemoteLaunchCommand, makeTmuxName } from "../src/remote";
 
 const base = { initialInput: undefined, resume: false, fork: false, claudeSessionId: null, isFirstSession: false };
 
@@ -41,5 +42,28 @@ describe("buildLocalLaunchCommand", () => {
 
   it("starts a plain session otherwise", () => {
     expect(buildLocalLaunchCommand(base)).toBe("clear && claude");
+  });
+});
+
+describe("buildCodexLaunchCommand", () => {
+  it("starts codex fresh, or resumes the newest conversation when reopening", () => {
+    expect(buildCodexLaunchCommand(false)).toBe("clear && codex");
+    expect(buildCodexLaunchCommand(true)).toBe("clear && codex resume --last");
+  });
+});
+
+describe("remote launch per agent", () => {
+  const remote = { host: "miciato", path: "/root/Lodestone", tmuxName: "obs-codex-x-ab12" };
+  it("runs codex in tmux for codex tabs, ignoring any session id", () => {
+    const cmd = buildRemoteLaunchCommand(remote, "abc-123", "codex");
+    expect(cmd).toContain("codex; exec bash -l");
+    expect(cmd).not.toContain("claude");
+  });
+  it("keeps claude --resume for claude tabs", () => {
+    expect(buildRemoteLaunchCommand(remote, "abc-123")).toContain("claude --resume abc-123");
+  });
+  it("prefixes codex tmux names so tmux ls shows the agent", () => {
+    expect(makeTmuxName("codex")).toMatch(/^obs-codex-[a-z0-9]+-[a-z0-9]+$/);
+    expect(makeTmuxName()).toMatch(/^obs-[a-z0-9]+-[a-z0-9]+$/);
   });
 });

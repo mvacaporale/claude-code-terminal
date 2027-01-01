@@ -38,6 +38,9 @@ export interface TerminalHighlight {
  * even if the settings change later. tmuxName is generated once and never
  * derived from the (renamable) tab name.
  */
+/** Which CLI a tab runs. Codex tabs have no session-id tracking, fork, or thread saving. */
+export type AgentKind = "claude" | "codex";
+
 export interface RemoteInfo {
   host: string;
   path: string;
@@ -49,6 +52,7 @@ export interface TerminalSession {
   name: string;
   claudeSessionId: string | null;
   remote: RemoteInfo | null;
+  agent: AgentKind;
   terminal: Terminal;
   fitAddon: FitAddon;
   ptyProcess: IPty | null;
@@ -82,12 +86,16 @@ export interface ClosedSessionEntry {
   /** Whether the tab had a user-supplied name; auto-named tabs reopen under a fresh "Session N". */
   userNamed: boolean;
   closedAt: number;
+  /** Absent = claude (entries saved before Codex tabs existed). */
+  agent?: AgentKind;
 }
 
 export interface PersistedSession {
   name: string;
   claudeSessionId?: string;
   remote?: RemoteInfo;
+  /** Absent = claude. */
+  agent?: AgentKind;
 }
 
 /**

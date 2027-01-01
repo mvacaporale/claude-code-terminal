@@ -1,5 +1,5 @@
 import { Menu, Notice, setIcon } from "obsidian";
-import type { ClaudeTerminalSettings, ClosedSessionEntry, RemoteInfo, SessionHistoryEntry, TerminalSession } from "./types";
+import type { AgentKind, ClaudeTerminalSettings, ClosedSessionEntry, RemoteInfo, SessionHistoryEntry, TerminalSession } from "./types";
 import { formatClosedAgo, removeClosedSession } from "./session-history";
 
 /**
@@ -12,7 +12,7 @@ export interface TabBarHost {
   onRename(id: string, name: string): void;
   onReorder(fromId: string, toId: string, before: boolean): void;
   /** `remote: true` requests a fresh remote session; a RemoteInfo reattaches an existing one. */
-  onNewSession(name?: string, resume?: boolean, claudeSessionId?: string, remote?: RemoteInfo | boolean): void;
+  onNewSession(name?: string, resume?: boolean, claudeSessionId?: string, remote?: RemoteInfo | boolean, agent?: AgentKind): void;
   /** Fork the active session into a new parallel tab. */
   onForkSession(): void;
   /** Open the in-UI feedback modal. */
@@ -109,6 +109,10 @@ export class TerminalTabBar {
         });
         setIcon(remoteIcon, "server");
         remoteIcon.title = `Remote session on ${session.remote.host} (tmux: ${session.remote.tmuxName})`;
+      }
+
+      if (session.agent === "codex") {
+        tab.createSpan({ cls: "claude-terminal-tab-agent", text: "Codex", attr: { "aria-label": "Codex session" } });
       }
 
       const nameSpan = tab.createSpan({ cls: "claude-terminal-tab-name", text: session.name });
@@ -249,6 +253,17 @@ export class TerminalTabBar {
         item.setTitle(`New session on ${remoteHost || "remote (not configured)"}`)
           .setIcon("server")
           .onClick(() => this.host.onNewSession(undefined, false, undefined, true))
+      );
+      menu.addSeparator();
+      menu.addItem((item) =>
+        item.setTitle("New local Codex session")
+          .setIcon("bot")
+          .onClick(() => this.host.onNewSession(undefined, false, undefined, undefined, "codex"))
+      );
+      menu.addItem((item) =>
+        item.setTitle(`New Codex session on ${remoteHost || "remote (not configured)"}`)
+          .setIcon("bot")
+          .onClick(() => this.host.onNewSession(undefined, false, undefined, true, "codex"))
       );
       menu.showAtMouseEvent(e);
     });
@@ -393,7 +408,7 @@ export class TerminalTabBar {
           s.recentlyClosed = removeClosedSession(s.recentlyClosed ?? [], entry);
           void this.host.saveSettings();
           // Auto-named tabs come back under a fresh "Session N" so they stay unnamed.
-          this.host.onNewSession(entry.userNamed ? entry.name : undefined, true, entry.sessionId, entry.remote);
+          this.host.onNewSession(entry.userNamed ? entry.name : undefined, true, entry.sessionId, entry.remote, entry.agent);
         };
         nameEl.addEventListener("click", reopen);
         row.addEventListener("click", (e) => { if (e.target === row) reopen(); });
