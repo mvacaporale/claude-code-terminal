@@ -45,6 +45,18 @@ describe("buildLocalLaunchCommand", () => {
   });
 });
 
+describe("fork commands", () => {
+  const id = "01a2d1ed-2bc4-70f2-ac59-35d269d83995";
+  it("forks Codex with codex fork, locally and in tmux", () => {
+    expect(buildCodexLaunchCommand(true, id, true)).toBe(`clear && codex fork ${id}`);
+    expect(buildRemoteLaunchCommand({ host: "h", path: "~/V", tmuxName: "obs-codex-x" }, id, "codex", false, false, true)).toContain(`codex fork ${id}`);
+  });
+  it("forks remote Claude with --fork-session", () => {
+    expect(buildRemoteLaunchCommand({ host: "h", path: "~/V", tmuxName: "obs-x" }, id, "claude", false, false, true)).toContain(`claude --resume ${id} --fork-session`);
+    expect(buildRemoteLaunchCommand({ host: "h", path: "~/V", tmuxName: "obs-x" }, id, "claude")).not.toContain("--fork-session");
+  });
+});
+
 describe("buildCodexLaunchCommand", () => {
   it("starts codex fresh, or resumes the newest conversation when reopening", () => {
     expect(buildCodexLaunchCommand(false)).toBe("clear && codex");

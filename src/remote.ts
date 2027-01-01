@@ -51,12 +51,14 @@ export function buildRemoteLaunchCommand(
   agent: "claude" | "codex" = "claude",
   useMosh = false,
   darkTheme = false,
+  fork = false,
 ): string {
   const safeId = claudeSessionId && /^[0-9a-fA-F-]+$/.test(claudeSessionId) ? claudeSessionId : null;
   // With a known id both agents resume that conversation (after a reboot, or a tab moved here).
+  // A fork copies it into a new conversation instead, leaving the original as it was.
   const claudeCmd = agent === "codex"
-    ? (safeId ? `codex resume ${safeId}` : "codex")
-    : safeId ? `claude --resume ${safeId}` : "claude";
+    ? (safeId ? (fork ? `codex fork ${safeId}` : `codex resume ${safeId}`) : "codex")
+    : safeId ? (fork ? `claude --resume ${safeId} --fork-session` : `claude --resume ${safeId}`) : "claude";
   const dir = remoteDir(remote.path);
   // tmux silently falls back to $HOME when -c names a missing folder, so the
   // pane also cd's there itself and says so if it can't.

@@ -1,13 +1,22 @@
 #!/bin/bash
 # Test double for Codex: writes a rollout once the first message is sent and keeps it open.
 dir=$(pwd -P); file=""; resumed=no
-if [ "$1" = "resume" ]; then
+if [ "$1" = "fork" ]; then
+  # New session id, parent's history copied in (parent session_meta first, like Codex), original untouched.
+  src=$(find "$HOME/.codex/sessions" -name "rollout-*$2.jsonl" 2>/dev/null | head -1)
+  [ -z "$src" ] && { echo "No saved session found with ID $2"; exit 1; }
+  id=$(cat /proc/sys/kernel/random/uuid); d="$HOME/.codex/sessions/$(date -u +%Y/%m/%d)"; mkdir -p "$d"
+  file="$d/rollout-$(date -u +%Y-%m-%dT%H-%M-%S)-$id.jsonl"; cp "$src" "$file"
+  printf '{"type":"session_meta","payload":{"id":"%s","cwd":"%s","forked_from_id":"%s"}}\n' "$id" "$dir" "$2" >> "$file"
+  resumed=fork
+elif [ "$1" = "resume" ]; then
   resumed=yes
   if [ "$2" = "--last" ]; then file=$(ls -t $(find "$HOME/.codex/sessions" -name 'rollout-*.jsonl' 2>/dev/null) 2>/dev/null | head -1)
   else file=$(find "$HOME/.codex/sessions" -name "rollout-*$2.jsonl" 2>/dev/null | head -1)
     [ -z "$file" ] && { echo "No saved session found with ID $2"; exit 1; }; fi
 fi
 printf '◆ FAKE CODEX user=%s file=%s resumed=%s\n› ' "$(whoami)" "$(basename "${file:-none}")" "$resumed"
+[ -n "$file" ] && exec 3>>"$file"
 while IFS= read -r line; do
   if [ -z "$file" ]; then
     id=$(cat /proc/sys/kernel/random/uuid); ts=$(date -u +%Y-%m-%dT%H-%M-%S); d="$HOME/.codex/sessions/$(date -u +%Y/%m/%d)"

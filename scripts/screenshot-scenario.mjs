@@ -3,6 +3,9 @@
 // --scenario to shoot a different change.
 export default async function ({ page, shot, sleep }) {
   const command = (id) => page.evaluate((id) => window.app.commands.executeCommandById(id), id);
+  // Menus and modals open in the active window, and the harness leaves Settings open: close it.
+  for (const pg of page.context().pages()) if (pg !== page) await pg.close().catch(() => {});
+  await page.bringToFront();
 
   await command("claude-code-terminal:open-claude-terminal-center");
   await page.locator(".claude-terminal-tab").first().waitFor();
@@ -13,7 +16,16 @@ export default async function ({ page, shot, sleep }) {
   await sleep(1500);
   await shot("2-two-tabs");
 
-  await page.locator('.claude-terminal-tab-action[aria-label="Side by side"]').click();
+  // The Settings window can open late; menus would land there.
+  for (const pg of page.context().pages()) if (pg !== page) await pg.close().catch(() => {});
+  await page.bringToFront();
+  // The tab bar re-renders as tabs settle; retry until the menu is up.
+  for (let i = 0; i < 5 && !(await page.locator(".menu").count()); i++) {
+    await page.locator('.claude-terminal-tab-action[aria-label="More actions"]').click();
+    await sleep(500);
+  }
+  await shot("2b-more-menu");
+  await page.locator(".menu-item", { hasText: "Side by side" }).click();
   await sleep(1500);
   await shot("3-side-by-side");
 

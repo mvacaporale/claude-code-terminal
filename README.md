@@ -117,9 +117,17 @@ When docked in the right sidebar, use the "..." menu for:
 - **Undock to floating window** - Return to floating mode
 - **Clear terminal** - Clear the screen
 
+## Tab bar buttons
+
+By default the tab bar shows just **+** and a **⋯** menu. The menu holds highlighting (a dot on ⋯ means it's on), side by side, fork, recent sessions, *Open a session started elsewhere*, and feedback (a round speech bubble, the same as in the miciato app). The bottom of that menu switches layouts: **+ and a ⋯ menu**, **all, shown on hover**, or **all, always shown**. With all buttons shown, right-click any of them to switch back. The same choice is in settings under *Tab bar buttons*.
+
+## Forking
+
+Fork a tab to continue its conversation in a new tab, leaving the original as it was. Use **⋯ → Fork this session** for the active tab, or right-click any tab and pick **Fork into a new tab**. Claude tabs fork with `claude --resume <id> --fork-session` and Codex tabs with `codex fork <id>`. The fork runs on the same machine as the original, so a fork of a remote tab also runs on the remote host. A tab can be forked once its conversation id is known, which is after the first message.
+
 ## Side by side
 
-Show two tabs at once: click the columns button in the tab bar (pairs the current tab with its neighbour), or right-click any tab and choose **Open side by side**. Click into either pane to make it the active tab; picking a tab outside the pair swaps it into the active side. Click the button again, or right-click a paired tab and choose **Close side by side**, to go back to one tab.
+Show two tabs at once, Claude or Codex in either pane: choose **⋯ → Side by side** (or the columns button with all buttons shown; pairs the current tab with its neighbour), or right-click any tab and choose **Open side by side**. Click into either pane to make it the active tab; picking a tab outside the pair swaps it into the active side. Click the button again, or right-click a paired tab and choose **Close side by side**, to go back to one tab.
 
 ## Resuming tabs
 
@@ -141,6 +149,7 @@ Open Settings > Claude Obsidian Plugin:
 | Remote host | SSH destination for remote sessions | Empty (disabled) |
 | Remote working directory | Directory Claude and Codex run in on the remote (`~/` works) | Empty |
 | Open new tabs on the remote host | Plain **+** opens Claude on the remote host and Shift-click **+** opens Codex there; local tabs are in the **+** right-click menu | On (when a remote host is set) |
+| Tab bar buttons | `+ and a ⋯ menu`, `All, shown on hover` or `All, always shown` (also switchable from the tab bar) | + and a ⋯ menu |
 | Connect with mosh | Use mosh instead of ssh for new remote tabs (ssh if mosh is missing) | On |
 | Feedback repo | `owner/name` of the private repo feedback is filed into | Empty (feedback off) |
 | Feedback GitHub token | Fine-grained token for that repo only | Empty (feedback off) |
@@ -174,7 +183,7 @@ Shift-click the **+** (remote host) or right-click it and choose **New local Cod
 - Remote Codex tabs work like remote Claude tabs: they run in tmux on the remote (named `obs-codex-…`), survive closing the tab or the laptop, and can be attached from anywhere, e.g. a phone: `ssh <host>`, `tmux ls`, `tmux attach -t obs-codex-…`. Remote Claude tabs are `obs-…`.
 - Codex tabs are restored on reload and resume their own conversation by id (`codex resume <id>`), like Claude tabs; renamed Codex tabs appear in session history. A tab whose id wasn't found yet (no message sent) falls back to `codex resume --last` locally.
 - Saving threads to a note includes Codex tabs: their rollout is archived with the note and rendered with a "◆ Codex" heading.
-- Fork is Claude-only.
+- Fork works for Codex too (`codex fork <id>`), and split view can show a Codex tab beside a Claude tab.
 
 ## Feedback
 
@@ -257,7 +266,7 @@ changes the output folder). Needs Xvfb, Playwright, a C++ toolchain, and network
 releases. node-pty is built against Node's own headers, which works because it uses N-API, so the
 Electron headers aren't needed.
 
-`scripts/outside-scenario.mjs` does the same for *Open a session started elsewhere*. `scripts/remote-scenario.mjs` tests remote tabs end to end: remote-by-default, Codex ids, moving
+`scripts/tabbar-scenario.mjs` checks split view with Codex beside Claude, forking Codex and remote tabs, and the button layouts. `scripts/outside-scenario.mjs` does the same for *Open a session started elsewhere*. `scripts/remote-scenario.mjs` tests remote tabs end to end: remote-by-default, Codex ids, moving
 tabs both ways, plugin reload and a remote reboot. It runs against a fake remote box on the same
 Linux machine (`sudo bash scripts/remote-test-setup.sh`: sshd, a `remote` user as ssh host
 `testbox`, mosh, and the fake `claude`/`codex` CLIs in `scripts/fake-*`). See the top of the
